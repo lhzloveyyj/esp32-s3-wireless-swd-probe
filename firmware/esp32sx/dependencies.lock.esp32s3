@@ -22,10 +22,10 @@ dependencies:
   idf:
     source:
       type: idf
-    version: 5.5.2
+    version: 6.0.0
 direct_dependencies:
 - espressif/led_strip
 - espressif/mdns
 manifest_hash: 53f7d8a20f31d5fd89b3d5c96ee80a2a589624f841b15f1a8cc16f32de64506e
 target: esp32s3
-version: 2.0.0
+version: 3.0.0

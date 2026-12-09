@@ -194,7 +194,7 @@ extern "C" void app_main(void)
   // USB interrupt on core 0: USB DAP commands, requests posted by serial and TCP, and
   // sampling run in it one after the other.
   const bool dap_created =
-      InstallProbe<true>(probe, dap, WifiStaSettings(), Config::kProductName,
+      InstallProbe<Config::kUsbDapEnabled>(probe, dap, WifiStaSettings(), Config::kProductName,
                          Config::kSwdCore, Config::kDapPriority);
 #if CONFIG_IDF_TARGET_ESP32S2
   RequireStartup(dap_created);
@@ -228,11 +228,17 @@ extern "C" void app_main(void)
       LibXR::USB::DeviceDescriptor::PacketSize0::SIZE_64, Family::kUsbVid,
       Family::kUsbPid, Config::kUsbBcdDevice, {&lang}, {{&dap, &cdc}},
       LibXR::ConstRawData{ProbeMac(), 6});
-  usb.Init(false);
-  usb.Start(false);
+  if constexpr (Config::kUsbDapEnabled)
+  {
+    usb.Init(false);
+    usb.Start(false);
+  }
   // USB 总线复位（拔线、主机复位）使 USB 上的连接作废 / A USB bus reset (unplug, host
   // reset) lapses a connection on USB.
-  probe.vendor.SetUsbResetSource(&dap.BusResets());
+  if constexpr (Config::kUsbDapEnabled)
+  {
+    probe.vendor.SetUsbResetSource(&dap.BusResets());
+  }
 
   // 串口 DAP 链路。执行 DAP 命令的线程必须在 SWD 核上（专用 GPIO 的限制），由这里创建 /
   // The serial DAP link. The thread that runs DAP commands must be on the SWD core (a
@@ -249,7 +255,8 @@ extern "C" void app_main(void)
   // 命令行的 heap 命令 / The console's heap command.
   static EspHeapReport heap_report;
   static UartConsole<LibXR::USB::CDCUart> console(cdc, wifi_posted, &heap_report);
-  const bool console_started = console.Start(0);
+  const bool console_started =
+      Config::kUsbDapEnabled ? console.Start(0) : false;
 #if CONFIG_IDF_TARGET_ESP32S2
   RequireStartup(console_started);
 #else

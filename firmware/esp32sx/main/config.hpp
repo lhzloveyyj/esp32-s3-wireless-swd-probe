@@ -108,9 +108,9 @@ constexpr int kStatusLedGpio = 48;
 constexpr int kWifiButtonGpio = 21;
 #else
 /// SWCLK 引脚 / SWCLK pin.
-constexpr int kSwclkGpio = 5;
+constexpr int kSwclkGpio = 14;
 /// SWDIO 引脚 / SWDIO pin.
-constexpr int kSwdioGpio = 4;
+constexpr int kSwdioGpio = 13;
 /// SWDIO 模拟开关的选择脚，-1 表示没有 / Select pin of the SWDIO analog switch; -1 when
 /// there is none.
 constexpr int kSwdioSelectGpio = -1;
@@ -119,7 +119,7 @@ constexpr int kNresetGpio = -1;
 /// 是否启用串口 DAP 链路（libxr Topic 帧），走板上 USB 转串口芯片接的 UART0，因此系统
 /// 日志控制台已关闭 / Enable the serial DAP link (libxr Topic frames) on UART0, wired to
 /// the on-board USB-UART chip, so the system log console is disabled.
-constexpr bool kSerialLink = true;
+constexpr bool kSerialLink = false;
 /// 状态灯（WS2812）数据脚；DevKitC-1 v1.0 一类的板子在 GPIO48，没有灯的板子上它只是
 /// 一个空闲引脚 / Status light (WS2812) data pin; GPIO48 on DevKitC-1 v1.0 style boards,
 /// and just an unused pin on boards without the LED.
@@ -131,6 +131,18 @@ constexpr int kWifiButtonGpio = -1;
 
 /// 按住 Wi-Fi 清除按键多久才清除 / How long the Wi-Fi clear button must be held.
 constexpr uint32_t kWifiClearHoldMs = 5000;
+
+/// 独立无线下载模式使用 ESP 自建热点，不连接外部路由器 / Standalone wireless download
+/// mode uses an ESP-created access point instead of joining an external router.
+inline constexpr char kSoftApSsid[] = "XR-DAP-S3";
+inline constexpr char kSoftApPassword[] = "12345678";
+inline constexpr uint8_t kSoftApChannel = 1;
+inline constexpr uint8_t kSoftApMaxClients = 4;
+
+/// USB 保留给 ESP32-S3 自带 USB-Serial/JTAG；N32 的 CMSIS-DAP 只走 Wi-Fi/TCP。
+/// USB is reserved for the ESP32-S3 built-in USB-Serial/JTAG; the N32 CMSIS-DAP is
+/// available only over Wi-Fi/TCP.
+inline constexpr bool kUsbDapEnabled = false;
 
 /// libxr 定时器任务优先级 / libxr timer task priority.
 constexpr unsigned kLibxrTimerPriority = 3;

@@ -15,9 +15,10 @@ namespace XrDap::Config
 /// 通告给上位机的 DAP 包长，也是 TCP 一个包的上限 / DAP packet size advertised to the
 /// host; also the per-packet limit for TCP.
 constexpr uint16_t kDapPacketSize = 1024;
-/// DAP_Info 报的包数，客户端最多同时有这么多个请求在途 / Packet count in DAP_Info; a
-/// client keeps at most this many requests in flight.
-constexpr uint8_t kDapPacketCount = 4;
+/// DAP_Info 报的包数。无线 TCP 使用严格一问一答，避免流水线状态错位 / Packet count
+/// in DAP_Info. Wireless TCP uses strict request/response operation to avoid pipeline
+/// state mismatches.
+constexpr uint8_t kDapPacketCount = 1;
 
 /// OpenOCD TCP 后端的端口 / Port of the OpenOCD TCP backend.
 constexpr uint16_t kTcpPort = 3241;

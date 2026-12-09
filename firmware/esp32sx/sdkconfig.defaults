@@ -55,7 +55,7 @@ CONFIG_FREERTOS_ENABLE_TASK_SNAPSHOT=n
 # 系统日志控制台关闭：默认 S3 板的 UART0 给串口 DAP 链路用（日志会混进 DAP 帧），别的板子没有接日志的口
 # The system log console is off: UART0 of the default S3 board is for the serial DAP link
 # (logs would mix into DAP frames), and the other boards have no port for logs.
-CONFIG_ESP_CONSOLE_NONE=y
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
 CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
 CONFIG_BOOTLOADER_LOG_LEVEL_WARN=y
 # 命令行 heap 命令要列出各任务栈的最高水位（uxTaskGetSystemState）/ The console's heap
@@ -68,3 +68,8 @@ CONFIG_FREERTOS_USE_TRACE_FACILITY=y
 # would go unseen. The task running at the timeout is kept in RTC memory and shown by
 # wifi status.
 CONFIG_ESP_TASK_WDT_PANIC=y
+
+# 独立无线烧录：ESP 自己开热点并提供 DHCP / Standalone wireless download: ESP creates
+# its own access point and runs the DHCP server.
+CONFIG_ESP_WIFI_SOFTAP_SUPPORT=y
+CONFIG_LWIP_DHCPS=y

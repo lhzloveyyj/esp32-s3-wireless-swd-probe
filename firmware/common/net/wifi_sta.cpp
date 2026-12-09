@@ -14,6 +14,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
 #include "nvs_flash.h"
+#include "config.hpp"
 #include "restart.hpp"
 
 namespace XrDap
@@ -176,7 +177,11 @@ class NvsWifiSettings final : public WifiSettings
 
 void OnEvent(void*, esp_event_base_t base, int32_t id, void*)
 {
-  if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START)
+  if (base == WIFI_EVENT && id == WIFI_EVENT_AP_START)
+  {
+    xEventGroupSetBits(s_events, kGotIp);
+  }
+  else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START)
   {
     esp_wifi_connect();
   }
@@ -213,17 +218,10 @@ esp_err_t WifiStaInitStorage()
 
 esp_err_t WifiStaStart(uint32_t timeout_ms)
 {
-  Credentials cred = {};
-  esp_err_t err = LoadCredentials(cred);
-  if (err != ESP_OK)
-  {
-    return err;
-  }
-
   s_events = xEventGroupCreate();
   ESP_ERROR_CHECK(esp_netif_init());
   ESP_ERROR_CHECK(esp_event_loop_create_default());
-  esp_netif_create_default_wifi_sta();
+  esp_netif_create_default_wifi_ap();
   wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
   ESP_ERROR_CHECK(esp_wifi_init(&cfg));
   ESP_ERROR_CHECK(
@@ -233,15 +231,20 @@ esp_err_t WifiStaStart(uint32_t timeout_ms)
   ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_RAM));
 
   wifi_config_t wifi = {};
-  memcpy(wifi.sta.ssid, cred.ssid, sizeof(wifi.sta.ssid));
-  memcpy(wifi.sta.password, cred.password, sizeof(wifi.sta.password));
-  wifi.sta.threshold.authmode = cred.password[0] ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN;
-  memset(&cred, 0, sizeof(cred));
+  strlcpy(reinterpret_cast<char*>(wifi.ap.ssid), Config::kSoftApSsid,
+          sizeof(wifi.ap.ssid));
+  wifi.ap.ssid_len = strlen(Config::kSoftApSsid);
+  strlcpy(reinterpret_cast<char*>(wifi.ap.password), Config::kSoftApPassword,
+          sizeof(wifi.ap.password));
+  wifi.ap.channel = Config::kSoftApChannel;
+  wifi.ap.max_connection = Config::kSoftApMaxClients;
+  wifi.ap.authmode = WIFI_AUTH_WPA2_PSK;
 
-  ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
-  ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wifi));
+  ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_AP));
+  ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &wifi));
   memset(&wifi, 0, sizeof(wifi));
   ESP_ERROR_CHECK(esp_wifi_start());
+  ESP_ERROR_CHECK(esp_wifi_set_bandwidth(WIFI_IF_AP, WIFI_BW20));
   esp_wifi_set_ps(WIFI_PS_NONE);
   s_started = true;
 

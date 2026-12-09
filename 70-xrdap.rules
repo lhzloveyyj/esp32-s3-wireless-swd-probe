@@ -1,0 +1,3 @@
+# XR-DAP CMSIS-DAP v2 (ESP32-S3)
+SUBSYSTEM=="usb", ATTR{idVendor}=="1d50", ATTR{idProduct}=="6199", MODE="0666", TAG+="uaccess"
+KERNEL=="ttyACM*", ATTRS{idVendor}=="1d50", ATTRS{idProduct}=="6199", MODE="0666", TAG+="uaccess"
