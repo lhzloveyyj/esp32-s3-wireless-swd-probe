@@ -27,6 +27,8 @@
 #include "dedic_gpio_pin.hpp"
 #include "driver/gpio.h"
 #include "esp_gpio.hpp"
+#include "esp_heap_caps.h"
+#include "esp_log.h"
 #include "esp_timebase.hpp"
 #include "esp_uart.hpp"
 #include "esp_usb_dev.hpp"
@@ -302,4 +304,11 @@ extern "C" void app_main(void)
   (void)panel.Start(0);
 
   (void)StartNetwork(probe, {Config::kChipName, Config::kSwdCore, &net_client});
+  ESP_LOGI("xrdap",
+           "heap: internal free=%u minimum=%u, PSRAM free=%u",
+           static_cast<unsigned>(
+               heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
+           static_cast<unsigned>(heap_caps_get_minimum_free_size(
+               MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
+           static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)));
 }

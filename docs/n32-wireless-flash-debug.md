@@ -51,6 +51,19 @@ TCP DAP 端口: 3241
 
 PC 侧关闭 Wi-Fi 省电。热点信道和无线省电状态会直接影响 DAP 短请求的往返稳定性。
 
+## PSRAM 与内部 RAM
+
+ESP32-S3 使用 8 MiB Octal PSRAM，频率 80 MHz。Flash 使用 DIO 模式，避免与 Octal PSRAM
+配置冲突。
+
+- 允许 `.bss` 放到 PSRAM。
+- TCP DAP 约 8 KiB 会话缓冲放在 PSRAM。
+- WiFi/lwIP 的静态 BSS 可以放在 PSRAM，但动态收发缓冲保留在内部 RAM，避免增加无线实时延迟。
+- USB DMA、SWD 热路径和中断数据保留在内部 RAM。
+
+当前构建静态 DIRAM 剩余约 124965 字节。运行后内部堆空闲约 109055 字节，PSRAM 空闲约
+8.35 MB。
+
 ## N32 烧录范围
 
 - 目标设备：`n32g457vel7`

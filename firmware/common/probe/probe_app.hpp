@@ -17,6 +17,7 @@
 #include <cstdint>
 
 #include "dap_tcp.hpp"
+#include "esp_attr.h"
 #include "mdns_service.hpp"
 #include "probe_config.hpp"
 #include "probe_info.hpp"
@@ -132,7 +133,8 @@ bool StartNetwork(ProbeCore<DapT>& probe, const NetworkOptions& opt)
   {
     return false;
   }
-  static DapTcpServer<Executor<DapT>> server(probe.exec, Config::kTcpPort, opt.client);
+  static EXT_RAM_BSS_ATTR DapTcpServer<Executor<DapT>> server(
+      probe.exec, Config::kTcpPort, opt.client);
   if (!server.Start(opt.core))
   {
     return false;

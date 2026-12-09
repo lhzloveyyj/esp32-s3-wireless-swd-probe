@@ -2,6 +2,19 @@
 # ESP32-S3 only: Wi-Fi and lwIP pinned to core 0, SWD, DAP and sampling on core 1; cache
 # sizes; larger Wi-Fi buffers.
 CONFIG_ESP_WIFI_TASK_PINNED_TO_CORE_0=y
+# Octal PSRAM 与 QIO Flash 模式冲突，S3 镜像固定使用 DIO。
+# Octal PSRAM conflicts with QIO flash mode, so S3 images use DIO.
+CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_TYPE_AUTO=y
+CONFIG_SPIRAM_SPEED_80M=y
+CONFIG_SPIRAM_USE_MALLOC=y
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096
+CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=32768
+CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=n
+CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
+CONFIG_SPIRAM_MEMTEST=n
 # 32 KB 指令缓存和 32 KB 数据缓存（64 KB 数据缓存要多占 32 KB 内部 RAM，堆不够时 lwIP 发包会卡住）
 # 32 KB instruction cache and 32 KB data cache (a 64 KB data cache takes 32 KB more internal
 # RAM, and lwIP stalls on sending when the heap runs short).
