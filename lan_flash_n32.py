@@ -56,7 +56,20 @@ class TcpDapInterface(Interface):
             self._network_read_s = 0.0
             self._commands.clear()
             self._requested_clock_hz = None
-            self._sock = socket.create_connection((self.host, self.port), timeout=10)
+            last_error: OSError | None = None
+            for attempt in range(5):
+                try:
+                    self._sock = socket.create_connection(
+                        (self.host, self.port),
+                        timeout=10,
+                    )
+                    break
+                except OSError as err:
+                    last_error = err
+                    if attempt != 4:
+                        time.sleep(1 + attempt)
+            if self._sock is None:
+                raise RuntimeError("TCP DAP connection failed") from last_error
             self._sock.settimeout(20)
 
     def close(self) -> None:
