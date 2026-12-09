@@ -8,3 +8,7 @@ __pycache__/
 *.bin
 *.log
 /tools/
+
+# Local OpenOCD source/build trees used during N32 bring-up.
+/openocd-n32/
+/openocd-esp32-n32/
