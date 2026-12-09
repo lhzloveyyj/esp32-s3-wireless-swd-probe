@@ -128,10 +128,9 @@ constexpr int kNresetGpio = -1;
 constexpr bool kSerialLink = false;
 /// ESP UART1 <-> TCP 23 普通无线串口控制台 / Plain wireless UART console on TCP 23.
 constexpr bool kWirelessUartBridge = true;
-/// 状态灯（WS2812）数据脚；DevKitC-1 v1.0 一类的板子在 GPIO48，没有灯的板子上它只是
-/// 一个空闲引脚 / Status light (WS2812) data pin; GPIO48 on DevKitC-1 v1.0 style boards,
-/// and just an unused pin on boards without the LED.
-constexpr int kStatusLedGpio = 48;
+/// 当前板子不使用状态灯，释放 GPIO48。
+/// The current board has no status light; GPIO48 is left free.
+constexpr int kStatusLedGpio = -1;
 /// 没有 Wi-Fi 清除按键，BOOT 键只用于下载模式（见文件开头）/ No Wi-Fi clear button; the
 /// BOOT key is for download mode only (see the top of this file).
 constexpr int kWifiButtonGpio = -1;

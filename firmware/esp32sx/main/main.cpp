@@ -306,16 +306,19 @@ extern "C" void app_main(void)
   // 状态灯在 Wi-Fi 连接之前就开始显示；输入都在这里取 / The status light starts before
   // Wi-Fi joins; all of its inputs are taken here.
   static std::atomic<bool> net_client{false};
-  static StatusLed led(Config::kStatusLedGpio);
-  static StatusPanel panel(
-      led, probe.activity,
-      [](void*)
-      {
-        return LinkInputs{net_client.load(), usb.IsConfigured(), WifiStaGetLink(),
-                          RestartPending(), button != nullptr && button->Held()};
-      },
-      nullptr);
-  (void)panel.Start(0);
+  if constexpr (Config::kStatusLedGpio >= 0)
+  {
+    static StatusLed led(Config::kStatusLedGpio);
+    static StatusPanel panel(
+        led, probe.activity,
+        [](void*)
+        {
+          return LinkInputs{net_client.load(), usb.IsConfigured(), WifiStaGetLink(),
+                            RestartPending(), button != nullptr && button->Held()};
+        },
+        nullptr);
+    (void)panel.Start(0);
+  }
 
   (void)StartNetwork(probe, {Config::kChipName, Config::kSwdCore, &net_client});
   if constexpr (Config::kWirelessUartBridge)
