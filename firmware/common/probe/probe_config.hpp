@@ -14,7 +14,7 @@ namespace XrDap::Config
 {
 /// 通告给上位机的 DAP 包长，也是 TCP 一个包的上限 / DAP packet size advertised to the
 /// host; also the per-packet limit for TCP.
-constexpr uint16_t kDapPacketSize = 1024;
+constexpr uint16_t kDapPacketSize = 4096;
 /// DAP_Info 报的包数。无线 TCP 使用严格一问一答，避免流水线状态错位 / Packet count
 /// in DAP_Info. Wireless TCP uses strict request/response operation to avoid pipeline
 /// state mismatches.

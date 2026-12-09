@@ -94,6 +94,8 @@ xrdap watch --elf app.elf motor.speed motor.current --period 1ms --csv log.csv
 
 传统 ESP32 板上的 CP2102 在 Windows 上使用 Silicon Labs 2016 年的 VCP 驱动（6.7.4.261）时，串口链路明显变慢：块写 / 读为 20 / 22 KiB/s，8 个变量采样的最短周期为 900 µs。Windows 上推荐使用当前版本的 Silicon Labs CP210x 驱动。
 
+N32 经 ESP 自建热点进行 SWD 烧录的配置、速度演进、失败方案和恢复步骤见 [N32 无线 SWD 烧录调试记录](docs/n32-wireless-flash-debug.md)。
+
 ## 编译
 
 编译需要 ESP-IDF v5.5（CI 使用 v5.5.2）。libxr 和 XRDAP-Core 是 `third_party/` 下的子模块。`firmware/esp32sx` 是 S3 和 S2 共用的工程，`firmware/esp32c3` 和 `firmware/esp32` 分别对应 C3 和传统 ESP32：

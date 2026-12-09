@@ -23,6 +23,9 @@ if [[ "${N32_TRANSPORT:-lan}" == "lan" ]]; then
     export N32_PACK="$PACK_FILE"
     export N32_TARGET="$TARGET"
     export N32_SWD_SPEED="$SPEED"
+    if [[ "${N32_FAST_FLASH:-1}" == "1" ]]; then
+        exec "$ROOT_DIR/n32_fast_flash.py"
+    fi
     exec "$ROOT_DIR/lan_flash_n32.py"
 fi
 
