@@ -100,6 +100,9 @@ N32 经 ESP 自建热点进行 SWD 烧录的配置、速度演进、失败方案
 `nc 192.168.4.1 23`。串口为 921600 8N1，接线与参数见
 [N32 无线串口控制台](docs/n32-wireless-uart.md)。
 
+ESP 自身的无线命令行使用 `nc 192.168.4.1 3334`，支持 `help`、`status`、`mem`、
+`tcp`、`heap`、Wi-Fi 配置和 `exit`。
+
 ## 编译
 
 编译需要 ESP-IDF v5.5（CI 使用 v5.5.2）。libxr 和 XRDAP-Core 是 `third_party/` 下的子模块。`firmware/esp32sx` 是 S3 和 S2 共用的工程，`firmware/esp32c3` 和 `firmware/esp32` 分别对应 C3 和传统 ESP32：

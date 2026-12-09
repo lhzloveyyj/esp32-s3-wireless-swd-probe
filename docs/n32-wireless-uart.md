@@ -23,6 +23,7 @@ PC -- TCP:23 <--> ESP UART1 <--> 普通 UART 控制台设备
 | 密码 | `12345678` |
 | ESP 地址 | `192.168.4.1` |
 | UART 控制台 TCP 端口 | `23` |
+| ESP 无线命令行端口 | `3334` |
 | 串口 | UART1，TX=GPIO17，RX=GPIO18 |
 | 波特率 | `921600`，8N1，无流控 |
 | DAP TCP 端口 | `3241` |
@@ -42,3 +43,15 @@ ESP 对串口数据不做协议解析、不回显、不插入欢迎文字或控�
 UART1；UART1 输入会原样发回 TCP。Telnet 客户端产生的 IAC 协商字节会被过滤。
 
 同一时间只服务一个 TCP 客户端。没有客户端时，UART 输出会直接丢弃。
+
+## ESP 无线命令行
+
+ESP 自身的命令行独立监听 `3334`，不会和 23 端口的 UART 数据混流：
+
+```bash
+nc 192.168.4.1 3334
+```
+
+支持 `help`、`status`、`mem`、`tcp`、`heap`、`wifi status`、`wifi set`、
+`wifi clear`、`clear` 和 `exit`。`status` 显示热点、运行时间、内部堆和 PSRAM；
+`tcp` 列出 23、3334、3241 三个端口；`exit` 只关闭当前无线终端。

@@ -223,4 +223,6 @@ constexpr int kWirelessUartTxGpio = 17;
 constexpr int kWirelessUartRxGpio = 18;
 constexpr uint32_t kWirelessUartBaud = 921600;
 constexpr uint16_t kWirelessUartTcpPort = 23;
+/// ESP 自身无线命令行端口 / ESP wireless command console port.
+constexpr uint16_t kNetworkConsoleTcpPort = 3334;
 }  // namespace XrDap::Config

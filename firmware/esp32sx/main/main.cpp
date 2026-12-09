@@ -38,6 +38,7 @@
 #include "heap_report.hpp"
 #include "hold_button.hpp"
 #include "libxr.hpp"
+#include "network_console.hpp"
 #include "probe_app.hpp"
 #include "probe_info.hpp"
 #include "restart.hpp"
@@ -321,6 +322,8 @@ extern "C" void app_main(void)
     static WirelessUartTcpBridge wireless_uart;
     (void)wireless_uart.Start(Config::kSwdCore);
   }
+  static NetworkConsole network_console(wifi_posted, &heap_report);
+  (void)network_console.Start(0);
   ESP_LOGI("xrdap",
            "heap: internal free=%u minimum=%u, PSRAM free=%u",
            static_cast<unsigned>(
