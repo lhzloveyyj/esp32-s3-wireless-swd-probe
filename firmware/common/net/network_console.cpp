@@ -210,9 +210,10 @@ void NetworkConsole::PrintTcpPorts(int fd)
                 "TCP ports:\r\n"
                 "  %u  UART1 transparent console\r\n"
                 "  %u  ESP wireless console\r\n"
-                "  %u  CMSIS-DAP over TCP\r\n",
+                "  %u  CMSIS-DAP over TCP\r\n"
+                "  %u  N32 USB CDC raw data\r\n",
                 Config::kWirelessUartTcpPort, Config::kNetworkConsoleTcpPort,
-                Config::kTcpPort);
+                Config::kTcpPort, Config::kUsbDataTcpPort);
   (void)SendAll(fd, text);
 }
 

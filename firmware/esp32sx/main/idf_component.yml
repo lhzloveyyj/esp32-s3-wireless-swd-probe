@@ -3,3 +3,7 @@
 dependencies:
   espressif/mdns: "^1.8.2"
   espressif/led_strip: "^3.0.3"
+  usb_host_cdc_acm: "2.*"
+  espressif/usb:
+    version: "*"
+    override_path: "${IDF_PATH}/components/usb"

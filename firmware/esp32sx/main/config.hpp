@@ -225,4 +225,6 @@ constexpr uint32_t kWirelessUartBaud = 921600;
 constexpr uint16_t kWirelessUartTcpPort = 23;
 /// ESP 自身无线命令行端口 / ESP wireless command console port.
 constexpr uint16_t kNetworkConsoleTcpPort = 3334;
+/// N32 USB CDC 原始数据流端口 / N32 USB CDC raw data stream port.
+constexpr uint16_t kUsbDataTcpPort = 3335;
 }  // namespace XrDap::Config

@@ -57,6 +57,8 @@ CONFIG_FREERTOS_ENABLE_TASK_SNAPSHOT=n
 # driver. ESP USB-Serial/JTAG remains available for flashing and debugging.
 CONFIG_ESP_CONSOLE_NONE=y
 CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
+# N32 USB CDC 使用 ESP32-S3 原生 USB Host；ESP 下载/命令行继续走 UART0。
+CONFIG_USJ_ENABLE_USB_SERIAL_JTAG=n
 CONFIG_BOOTLOADER_LOG_LEVEL_WARN=y
 # 命令行 heap 命令要列出各任务栈的最高水位（uxTaskGetSystemState）/ The console's heap
 # command lists each task's stack high-water mark (uxTaskGetSystemState).

@@ -24,6 +24,7 @@ PC -- TCP:23 <--> ESP UART1 <--> 普通 UART 控制台设备
 | ESP 地址 | `192.168.4.1` |
 | UART 控制台 TCP 端口 | `23` |
 | ESP 无线命令行端口 | `3334` |
+| N32 USB CDC 数据端口 | `3335` |
 | 串口 | UART1，TX=GPIO17，RX=GPIO18 |
 | 波特率 | `921600`，8N1，无流控 |
 | DAP TCP 端口 | `3241` |
@@ -54,4 +55,19 @@ nc 192.168.4.1 3334
 
 支持 `help`、`status`、`mem`、`tcp`、`heap`、`wifi status`、`wifi set`、
 `wifi clear`、`clear` 和 `exit`。`status` 显示热点、运行时间、内部堆和 PSRAM；
-`tcp` 列出 23、3334、3241 三个端口；`exit` 只关闭当前无线终端。
+`tcp` 列出 23、3334、3241、3335 四个端口；`exit` 只关闭当前无线终端。
+
+## N32 USB 数据
+
+ESP32-S3 的原生 USB 作为 Host 连接 N32 USB CDC：
+
+```text
+VID:PID = 19F5:5741
+tcp://192.168.4.1:3335
+```
+
+`3335` 是只读原始 CDC 字节流，不做协议解析。连接该端口后，ESP 开始缓存并转发
+N32 USB 数据；没有客户端时数据丢弃。1 MiB 环形缓冲位于 PSRAM。
+
+启用 USB Host 后，ESP32-S3 原生 USB-Serial/JTAG 不再作为 ESP 下载/调试口。ESP 的
+烧录和命令行继续使用 UART0/CH340。

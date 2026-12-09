@@ -103,6 +103,10 @@ N32 经 ESP 自建热点进行 SWD 烧录的配置、速度演进、失败方案
 ESP 自身的无线命令行使用 `nc 192.168.4.1 3334`，支持 `help`、`status`、`mem`、
 `tcp`、`heap`、Wi-Fi 配置和 `exit`。
 
+N32 USB CDC 原始数据通过 ESP32-S3 USB Host 转发到只读 TCP
+`tcp://192.168.4.1:3335`。启用后原生 USB-Serial/JTAG 让给 USB Host，ESP 烧录和
+命令行继续走 UART0。
+
 ## 编译
 
 编译需要 ESP-IDF v5.5（CI 使用 v5.5.2）。libxr 和 XRDAP-Core 是 `third_party/` 下的子模块。`firmware/esp32sx` 是 S3 和 S2 共用的工程，`firmware/esp32c3` 和 `firmware/esp32` 分别对应 C3 和传统 ESP32：

@@ -45,6 +45,7 @@
 #include "status_panel.hpp"
 #include "swd_engine.hpp"
 #include "uart_console.hpp"
+#include "usb_data_stream.hpp"
 #include "wireless_uart_bridge.hpp"
 #include "xrdap/probe/family.hpp"
 #include "xrdap/serial/serial_link.hpp"
@@ -324,6 +325,8 @@ extern "C" void app_main(void)
   }
   static NetworkConsole network_console(wifi_posted, &heap_report);
   (void)network_console.Start(0);
+  static UsbDataStream usb_data;
+  (void)usb_data.Start(0);
   ESP_LOGI("xrdap",
            "heap: internal free=%u minimum=%u, PSRAM free=%u",
            static_cast<unsigned>(
