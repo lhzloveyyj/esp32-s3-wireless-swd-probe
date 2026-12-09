@@ -44,6 +44,7 @@
 #include "status_panel.hpp"
 #include "swd_engine.hpp"
 #include "uart_console.hpp"
+#include "wireless_uart_bridge.hpp"
 #include "xrdap/probe/family.hpp"
 #include "xrdap/serial/serial_link.hpp"
 #include "xrdap/vendor/reset_counting_usb.hpp"
@@ -315,6 +316,11 @@ extern "C" void app_main(void)
   (void)panel.Start(0);
 
   (void)StartNetwork(probe, {Config::kChipName, Config::kSwdCore, &net_client});
+  if constexpr (Config::kWirelessUartBridge)
+  {
+    static WirelessUartTcpBridge wireless_uart;
+    (void)wireless_uart.Start(Config::kSwdCore);
+  }
   ESP_LOGI("xrdap",
            "heap: internal free=%u minimum=%u, PSRAM free=%u",
            static_cast<unsigned>(

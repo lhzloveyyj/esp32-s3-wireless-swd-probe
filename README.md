@@ -96,6 +96,10 @@ xrdap watch --elf app.elf motor.speed motor.current --period 1ms --csv log.csv
 
 N32 经 ESP 自建热点进行 SWD 烧录的配置、速度演进、失败方案和恢复步骤见 [N32 无线 SWD 烧录调试记录](docs/n32-wireless-flash-debug.md)。
 
+普通 UART 控制台可以通过 ESP UART1 无线访问：热点连接后使用
+`nc 192.168.4.1 23`。串口为 921600 8N1，接线与参数见
+[N32 无线串口控制台](docs/n32-wireless-uart.md)。
+
 ## 编译
 
 编译需要 ESP-IDF v5.5（CI 使用 v5.5.2）。libxr 和 XRDAP-Core 是 `third_party/` 下的子模块。`firmware/esp32sx` 是 S3 和 S2 共用的工程，`firmware/esp32c3` 和 `firmware/esp32` 分别对应 C3 和传统 ESP32：

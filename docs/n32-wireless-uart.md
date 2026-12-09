@@ -1,0 +1,44 @@
+# N32 无线串口控制台
+
+ESP32-S3 通过 UART1 把普通串口控制台映射到 TCP 23。该功能与 3241 端口的
+CMSIS-DAP 无线烧录、UART0 命令行相互独立。
+
+```text
+PC -- TCP:23 <--> ESP UART1 <--> 普通 UART 控制台设备
+```
+
+## 接线
+
+| 设备串口 | ESP32-S3 |
+| --- | --- |
+| TX | GPIO18，UART1 RX |
+| RX | GPIO17，UART1 TX |
+| GND | GND |
+
+## 参数
+
+| 项目 | 值 |
+| --- | --- |
+| Wi-Fi 热点 | `XR-DAP-S3` |
+| 密码 | `12345678` |
+| ESP 地址 | `192.168.4.1` |
+| UART 控制台 TCP 端口 | `23` |
+| 串口 | UART1，TX=GPIO17，RX=GPIO18 |
+| 波特率 | `921600`，8N1，无流控 |
+| DAP TCP 端口 | `3241` |
+| ESP 命令行 | UART0，TX=GPIO43，RX=GPIO44，115200 8N1 |
+
+## 使用
+
+Linux：
+
+```bash
+nc 192.168.4.1 23
+```
+
+Windows 可使用 PuTTY，地址 `192.168.4.1`，端口 `23`，Raw 或 Telnet 模式均可。
+
+ESP 对串口数据不做协议解析、不回显、不插入欢迎文字或控制数据。TCP 输入会原样写入
+UART1；UART1 输入会原样发回 TCP。Telnet 客户端产生的 IAC 协商字节会被过滤。
+
+同一时间只服务一个 TCP 客户端。没有客户端时，UART 输出会直接丢弃。

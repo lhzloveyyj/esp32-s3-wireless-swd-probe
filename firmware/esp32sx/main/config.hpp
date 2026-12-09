@@ -86,6 +86,8 @@ constexpr int kSwdioSelectGpio = -1;
 constexpr int kNresetGpio = 40;
 /// 排针没有串口链路 / No serial link on the header.
 constexpr bool kSerialLink = false;
+/// S2 板没有接无线串口 / The S2 board has no wireless UART wiring.
+constexpr bool kWirelessUartBridge = false;
 /// 状态灯（WS2812，3.3 V 供电）数据脚 / Status light (WS2812, 3.3 V supply) data pin.
 constexpr int kStatusLedGpio = 17;
 /// Wi-Fi 清除按键（按下接地）/ Wi-Fi clear button (shorts to ground).
@@ -104,6 +106,8 @@ constexpr int kNresetGpio = -1;
 /// 是否启用串口 DAP 链路；Lite 板没有 USB 转串口芯片 / Enable the serial DAP link; the
 /// Lite board has no USB-UART chip.
 constexpr bool kSerialLink = false;
+/// Lite 板没有接无线串口 / The Lite board has no wireless UART wiring.
+constexpr bool kWirelessUartBridge = false;
 /// 状态灯（WS2812）数据脚 / Status light (WS2812) data pin.
 constexpr int kStatusLedGpio = 48;
 /// Wi-Fi 清除按键（按下接地）/ Wi-Fi clear button (shorts to ground).
@@ -122,6 +126,8 @@ constexpr int kNresetGpio = -1;
 /// 日志控制台已关闭 / Enable the serial DAP link (libxr Topic frames) on UART0, wired to
 /// the on-board USB-UART chip, so the system log console is disabled.
 constexpr bool kSerialLink = false;
+/// ESP UART1 <-> TCP 23 普通无线串口控制台 / Plain wireless UART console on TCP 23.
+constexpr bool kWirelessUartBridge = true;
 /// 状态灯（WS2812）数据脚；DevKitC-1 v1.0 一类的板子在 GPIO48，没有灯的板子上它只是
 /// 一个空闲引脚 / Status light (WS2812) data pin; GPIO48 on DevKitC-1 v1.0 style boards,
 /// and just an unused pin on boards without the LED.
@@ -209,4 +215,12 @@ constexpr int kConsoleTxGpio = 43;
 constexpr uint32_t kConsoleBaud = 115200;
 /// 串口 DAP 任务优先级 / Serial DAP task priority.
 constexpr unsigned kSerialPriority = 12;
+
+/// 普通无线串口：UART1 TX=GPIO17、RX=GPIO18，921600 8N1，TCP 23。
+/// Plain wireless UART: UART1 TX=GPIO17, RX=GPIO18, 921600 8N1, TCP 23.
+constexpr int kWirelessUartPort = 1;
+constexpr int kWirelessUartTxGpio = 17;
+constexpr int kWirelessUartRxGpio = 18;
+constexpr uint32_t kWirelessUartBaud = 921600;
+constexpr uint16_t kWirelessUartTcpPort = 23;
 }  // namespace XrDap::Config
