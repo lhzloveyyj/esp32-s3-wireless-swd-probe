@@ -252,13 +252,24 @@ extern "C" void app_main(void)
     (void)StartSerialLink(probe);
   }
 
-  // Wi-Fi 命令行在 USB 虚拟串口上，没有热点参数时也能用它来设置 / The Wi-Fi console is on
-  // the USB virtual serial port, usable for setup also without credentials.
-  // 命令行的 heap 命令 / The console's heap command.
+  // Wi-Fi 命令行独占 UART0；USB 留给 ESP 原生 USB-Serial/JTAG。
+  // The Wi-Fi console owns UART0; USB remains ESP USB-Serial/JTAG.
   static EspHeapReport heap_report;
-  static UartConsole<LibXR::USB::CDCUart> console(cdc, wifi_posted, &heap_report);
-  const bool console_started =
-      Config::kUsbDapEnabled ? console.Start(0) : false;
+  bool console_started = false;
+  if constexpr (!Config::kSerialLink)
+  {
+    static LibXR::ESP32UART console_uart(
+        static_cast<uart_port_t>(Config::kSerialUart), Config::kConsoleTxGpio,
+        Config::kConsoleRxGpio, LibXR::ESP32UART::PIN_NO_CHANGE,
+        LibXR::ESP32UART::PIN_NO_CHANGE,
+        /*rx_buffer_size=*/2048, /*tx_buffer_size=*/2048, /*tx_queue_size=*/5,
+        LibXR::UART::Configuration{Config::kConsoleBaud,
+                                   LibXR::UART::Parity::NO_PARITY, 8, 1},
+        /*enable_dma=*/false);
+    static UartConsole<LibXR::ESP32UART> console(console_uart, wifi_posted,
+                                                 &heap_report);
+    console_started = console.Start(0);
+  }
 #if CONFIG_IDF_TARGET_ESP32S2
   RequireStartup(console_started);
 #else

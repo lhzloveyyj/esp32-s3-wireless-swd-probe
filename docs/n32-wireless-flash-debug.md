@@ -64,6 +64,41 @@ ESP32-S3 使用 8 MiB Octal PSRAM，频率 80 MHz。Flash 使用 DIO 模式，�
 当前构建静态 DIRAM 剩余约 124965 字节。运行后内部堆空闲约 109055 字节，PSRAM 空闲约
 8.35 MB。
 
+## ESP UART0 控制台和下载
+
+ESP 命令行和 ESP 固件下载统一使用 UART0/CH340：
+
+```text
+GPIO43 -> CH340 RX
+GPIO44 <- CH340 TX
+115200 8N1
+Linux 设备: /dev/ttyUSB0
+```
+
+ESP-IDF 自带控制台关闭，由应用独占 UART0。已验证命令：
+
+```text
+help
+heap
+wifi status
+```
+
+当前 CH340 的 DTR/RTS 没有连接 ESP 的 EN/BOOT，不能自动进入 ROM 下载模式。通过 UART0
+下载时：
+
+1. 按住 `BOOT`。
+2. 按一次 `RST`，或给 ESP 重新上电。
+3. 松开 `BOOT`。
+4. 在 `firmware/esp32sx/build` 中执行：
+
+```bash
+python -m esptool --chip esp32s3 -p /dev/ttyUSB0 -b 460800 \
+  --before no-reset --after hard-reset write-flash @flash_args
+```
+
+由于 RTS 没有接 EN，`hard-reset` 后仍需手动按一次 `RST` 才会启动应用。ESP 原生
+USB-Serial/JTAG 仍保留，可继续用于下载和调试。
+
 ## N32 烧录范围
 
 - 目标设备：`n32g457vel7`

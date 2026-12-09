@@ -3,7 +3,8 @@
 
 // 带原生 USB OTG 的 ESP32-S2、ESP32-S3 版 XR-DAP 的固定参数；各芯片共用的在
 // probe_config.hpp。板型由 Kconfig 的 XRDAP_BOARD 选（S2 目标只有 S2 板）：
-//   默认：ESP32-S3 开发板，SWCLK GPIO5、SWDIO GPIO4，串口链路走板上 USB 转串口芯片；
+//   默认：ESP32-S3 开发板，SWCLK GPIO14、SWDIO GPIO13，UART0 控制台和 ESP 下载走板上
+//         USB 转串口芯片；
 //         GPIO48 的 RGB 灯（WS2812）显示状态。BOOT 键（GPIO0）只用于进下载模式：它接在
 //         USB 转串口芯片的自动下载电路上，串口线的 DTR/RTS 能把它拉低，所以不当运行时
 //         按键；清除 Wi-Fi 用电脑端（命令行 wifi clear 或 0x86）。
@@ -20,8 +21,9 @@
 // Fixed parameters of the XR-DAP firmware for the ESP32-S2 and ESP32-S3 with native USB
 // OTG; shared ones are in probe_config.hpp. The board comes from Kconfig XRDAP_BOARD
 // (the S2 target has only the S2 board):
-//   Default: ESP32-S3 dev board, SWCLK GPIO5, SWDIO GPIO4, serial link through the
-//            on-board USB-UART chip; the RGB LED (WS2812) on GPIO48 shows the state. The
+//   Default: ESP32-S3 dev board, SWCLK GPIO14, SWDIO GPIO13, UART0 console and ESP
+//            download through the on-board USB-UART chip; the RGB LED (WS2812) on
+//            GPIO48 shows the state. The
 //            BOOT key (GPIO0) is for download mode only: it sits on the USB-UART
 //            auto-download circuit, where the serial DTR/RTS lines can pull it low, so it
 //            is not a runtime button; Wi-Fi is cleared from the PC (console wifi clear or
@@ -192,6 +194,19 @@ constexpr int kSerialRxGpio = 44;
 /// the highest the on-board USB-UART chip (CH343) runs reliably.
 constexpr uint32_t kSerialBaud = 4000000;
 #endif
+#if CONFIG_IDF_TARGET_ESP32S2
+/// 应用命令行使用 UART0：GPIO41 为 RX，GPIO42 为 TX / Application console UART0:
+/// GPIO41 is RX and GPIO42 is TX.
+constexpr int kConsoleRxGpio = 41;
+constexpr int kConsoleTxGpio = 42;
+#else
+/// 应用命令行使用 UART0：GPIO43 接外部 RX，GPIO44 接外部 TX / Application console
+/// UART0: GPIO43 drives external RX and GPIO44 receives external TX.
+constexpr int kConsoleRxGpio = 44;
+constexpr int kConsoleTxGpio = 43;
+#endif
+/// 命令行波特率 / Console baud rate.
+constexpr uint32_t kConsoleBaud = 115200;
 /// 串口 DAP 任务优先级 / Serial DAP task priority.
 constexpr unsigned kSerialPriority = 12;
 }  // namespace XrDap::Config
