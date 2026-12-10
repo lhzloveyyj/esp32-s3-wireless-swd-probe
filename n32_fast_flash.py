@@ -60,6 +60,29 @@ def image_from_elf(path: str, page_size: int) -> tuple[int, bytearray]:
     return start, image
 
 
+def image_from_firmware(path: str, page_size: int) -> tuple[int, bytearray]:
+    if not path.lower().endswith(".bin"):
+        return image_from_elf(path, page_size)
+
+    start = int(os.environ.get("N32_BIN_ADDRESS", hex(APP_START)), 0)
+    if start < APP_START or start >= FLASH_END:
+        raise ValueError(
+            f"BIN start address {start:#010x} is outside "
+            f"{APP_START:#010x}..{FLASH_END:#010x}"
+        )
+    with open(path, "rb") as stream:
+        image = bytearray(stream.read())
+    if not image:
+        raise ValueError("BIN file is empty")
+    padded_size = (len(image) + page_size - 1) // page_size * page_size
+    if start + padded_size > FLASH_END:
+        raise ValueError(
+            f"BIN image {len(image)} bytes does not fit from {start:#010x}"
+        )
+    image.extend(b"\xFF" * (padded_size - len(image)))
+    return start, image
+
+
 def checksum(data: bytearray) -> int:
     value = 0x811C9DC5
     total = 0
@@ -94,7 +117,7 @@ def main() -> None:
             if len(sys.argv) > 1
             else "/home/lhz/workspace/BedCleanerSortware_N32/rt-thread.elf"
         )
-        start, image = image_from_elf(elf_path, 0x800)
+        start, image = image_from_firmware(elf_path, 0x800)
         end = start + len(image)
         erase_env = os.environ.copy()
         erase_env.update(

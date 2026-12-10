@@ -7,6 +7,27 @@ PACK_FILE="$ROOT_DIR/NSING.N32G45x_DFP.1.0.7.pack"
 TARGET="${N32_TARGET:-n32g457vel7}"
 SPEED="${N32_SWD_SPEED:-750k}"
 
+PYTHON_BIN="${N32_PYTHON:-}"
+if [[ -z "$PYTHON_BIN" || ! -x "$PYTHON_BIN" ]]; then
+    for candidate in \
+        /home/lhz/workspace/miniconda3/bin/python3 \
+        /home/lhz/miniconda3/bin/python3 \
+        "$(command -v python3 2>/dev/null || true)" \
+        "$(command -v python 2>/dev/null || true)"; do
+        if [[ -n "$candidate" && -x "$candidate" ]] &&
+            "$candidate" -c 'import pyocd, elftools, serial' >/dev/null 2>&1; then
+            PYTHON_BIN="$candidate"
+            break
+        fi
+    done
+fi
+if [[ -z "$PYTHON_BIN" || ! -x "$PYTHON_BIN" ]]; then
+    echo "No Python with pyocd, pyelftools and pyserial found." >&2
+    echo "Set N32_PYTHON to the correct python3 executable." >&2
+    exit 1
+fi
+export N32_PYTHON="$PYTHON_BIN"
+
 if [[ "${N32_TRANSPORT:-lan}" == "lan" ]]; then
     if ! ping -c 1 -W 1 192.168.4.1 >/dev/null 2>&1; then
         if command -v nmcli >/dev/null 2>&1; then
@@ -24,13 +45,13 @@ if [[ "${N32_TRANSPORT:-lan}" == "lan" ]]; then
     export N32_TARGET="$TARGET"
     export N32_SWD_SPEED="$SPEED"
     if [[ "${N32_FAST_FLASH:-1}" == "1" ]]; then
-        exec "$ROOT_DIR/n32_fast_flash.py"
+        exec "$PYTHON_BIN" "$ROOT_DIR/n32_fast_flash.py"
     fi
-    exec "$ROOT_DIR/lan_flash_n32.py"
+    exec "$PYTHON_BIN" "$ROOT_DIR/lan_flash_n32.py"
 fi
 
 if [[ ! -f "$ELF_FILE" ]]; then
-    echo "N32 ELF not found: $ELF_FILE" >&2
+    echo "N32 firmware not found: $ELF_FILE" >&2
     exit 1
 fi
 
