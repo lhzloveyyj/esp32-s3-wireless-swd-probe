@@ -3,6 +3,7 @@
 dependencies:
   espressif/mdns: "^1.8.2"
   espressif/led_strip: "^3.0.3"
+  lvgl/lvgl: "^9.6.0"
   usb_host_cdc_acm: "2.*"
   espressif/usb:
     version: "*"

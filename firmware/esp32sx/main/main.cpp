@@ -46,6 +46,7 @@
 #include "st7735_display.hpp"
 #include "swd_engine.hpp"
 #include "uart_console.hpp"
+#include "ui_dashboard.hpp"
 #include "usb_data_stream.hpp"
 #include "wireless_uart_bridge.hpp"
 #include "xrdap/probe/family.hpp"
@@ -333,6 +334,8 @@ extern "C" void app_main(void)
   (void)usb_data.Start(0);
   static St7735Display lcd;
   (void)lcd.Start(0);
+  static UiDashboard ui(lcd);
+  (void)ui.Start(0);
   ESP_LOGI("xrdap",
            "heap: internal free=%u minimum=%u, PSRAM free=%u",
            static_cast<unsigned>(
