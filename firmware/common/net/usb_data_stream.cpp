@@ -46,9 +46,12 @@ constexpr unsigned kOpenPriority = 5;
 constexpr uint8_t kSlipStart = 0xC0;
 constexpr uint8_t kSlipEnd = 0xD0;
 constexpr uint8_t kSlipEsc = 0xDB;
+constexpr uint8_t kOtaTest = 0x01;
 constexpr uint8_t kOtaNewFirmware = 0x38;
 constexpr uint8_t kOtaTransferFirmware = 0x39;
+constexpr uint8_t kOtaUpdateComplete = 0xA2;
 constexpr size_t kOtaProgressBufferSize = 2304;
+constexpr uint32_t kOtaInstallEstimateMs = 30000;
 
 StreamBufferHandle_t s_raw_stream = nullptr;
 StreamBufferHandle_t s_ota_stream = nullptr;
@@ -93,11 +96,12 @@ class OtaProgressParser
 
   void End()
   {
-    if (active_)
+    if (active_ && !installing_)
     {
-      N32UpdateStatus::Finish(total_ != 0U && done_ >= total_);
-      active_ = false;
+      N32UpdateStatus::Finish(false);
     }
+    active_ = false;
+    installing_ = false;
   }
 
  private:
@@ -210,6 +214,7 @@ class OtaProgressParser
             done_ = 0U;
             pending_done_ = 0U;
             active_ = true;
+            installing_ = false;
             N32UpdateStatus::Begin(UpdateMode::kUsbOta, UpdatePhase::kErasing, total);
           }
         }
@@ -233,6 +238,25 @@ class OtaProgressParser
       return;
     }
 
+    if (type == kOtaUpdateComplete)
+    {
+      N32UpdateStatus::Finish(true);
+      active_ = false;
+      installing_ = false;
+      return;
+    }
+    if (type == kOtaTest)
+    {
+      const N32UpdateSnapshot status = N32UpdateStatus::Get();
+      if (body_len >= 1U && body[0] != 0U && status.active &&
+          status.phase == UpdatePhase::kInstalling)
+      {
+        N32UpdateStatus::Finish(true);
+        active_ = false;
+        installing_ = false;
+      }
+      return;
+    }
     if (body_len < 1U)
     {
       return;
@@ -261,9 +285,15 @@ class OtaProgressParser
         done_ = pending_done_;
         const uint8_t percent =
             static_cast<uint8_t>(static_cast<uint64_t>(done_) * 100U / total_);
-        N32UpdateStatus::Set(done_ >= total_ ? UpdatePhase::kVerifying
-                                             : UpdatePhase::kProgramming,
-                             percent, done_, total_);
+        if (done_ >= total_)
+        {
+          installing_ = true;
+          N32UpdateStatus::BeginInstall(kOtaInstallEstimateMs);
+        }
+        else
+        {
+          N32UpdateStatus::Set(UpdatePhase::kProgramming, percent, done_, total_);
+        }
       }
     }
   }
@@ -275,6 +305,7 @@ class OtaProgressParser
   uint32_t done_ = 0U;
   uint32_t pending_done_ = 0U;
   bool active_ = false;
+  bool installing_ = false;
 };
 
 bool SendAll(int fd, const uint8_t* data, size_t len)
@@ -519,12 +550,6 @@ void DeviceEventCallback(const cdc_acm_host_dev_event_data_t* event, void*)
   {
     (void)cdc_acm_host_close(event->data.cdc_hdl);
     xSemaphoreGive(s_disconnected);
-    const N32UpdateSnapshot status = N32UpdateStatus::Get();
-    if (s_ota_active && status.active && status.mode == UpdateMode::kUsbOta &&
-        status.total != 0U && status.done >= status.total)
-    {
-      N32UpdateStatus::Finish(true);
-    }
     ESP_LOGI(kTag, "N32 USB CDC disconnected");
   }
 }

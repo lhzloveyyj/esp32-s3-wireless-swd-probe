@@ -21,6 +21,7 @@ enum class UpdatePhase : uint8_t
   kPreparing,
   kErasing,
   kProgramming,
+  kInstalling,
   kVerifying,
   kRebooting,
   kComplete,
@@ -51,6 +52,11 @@ bool Start(int core);
 void Begin(UpdateMode mode, UpdatePhase phase, uint32_t total);
 /// 更新阶段和进度 / Update phase and progress.
 void Set(UpdatePhase phase, uint8_t percent, uint32_t done, uint32_t total);
+/// 下载完成后启动 N32 本地升级阶段，并按预计耗时生成进度 / Start the N32 local
+/// install phase after download and estimate its progress from the expected duration.
+void BeginInstall(uint32_t expected_ms);
+/// 驱动安装阶段超时判断 / Advance install-phase timeout handling.
+void Tick();
 /// 结束一次更新 / Finish an update.
 void Finish(bool success);
 /// 读取当前状态的线程安全快照 / Read a thread-safe snapshot.

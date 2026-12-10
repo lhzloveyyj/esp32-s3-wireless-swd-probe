@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "n32_update_status.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <cerrno>
 #include <cstdio>
@@ -24,6 +25,7 @@ constexpr uint16_t kStatusPort = 3242;
 constexpr uint32_t kReceiverStack = 4096;
 constexpr unsigned kReceiverPriority = 4;
 constexpr uint32_t kReportTimeoutMs = 15000;
+constexpr uint32_t kOtaInstallTimeoutMs = 45000;
 
 std::atomic<bool> s_receiver_started{false};
 std::atomic<bool> s_has_status{false};
@@ -36,6 +38,9 @@ std::atomic<uint8_t> s_percent{0};
 std::atomic<uint32_t> s_done{0};
 std::atomic<uint32_t> s_total{0};
 std::atomic<uint32_t> s_last_report_ms{0};
+std::atomic<uint32_t> s_install_start_ms{0};
+std::atomic<uint32_t> s_install_expected_ms{0};
+std::atomic<bool> s_install_timing{false};
 
 uint32_t NowMs()
 {
@@ -217,6 +222,7 @@ void N32UpdateStatus::Begin(UpdateMode mode, UpdatePhase phase, uint32_t total)
   s_done.store(0U, std::memory_order_relaxed);
   s_total.store(total, std::memory_order_relaxed);
   s_success.store(true, std::memory_order_relaxed);
+  s_install_timing.store(false, std::memory_order_relaxed);
   s_has_status.store(true, std::memory_order_relaxed);
   s_active.store(true, std::memory_order_release);
 }
@@ -231,8 +237,38 @@ void N32UpdateStatus::Set(UpdatePhase phase, uint8_t percent, uint32_t done,
   s_has_status.store(true, std::memory_order_relaxed);
 }
 
+void N32UpdateStatus::BeginInstall(uint32_t expected_ms)
+{
+  s_install_start_ms.store(NowMs(), std::memory_order_relaxed);
+  s_install_expected_ms.store(expected_ms, std::memory_order_relaxed);
+  s_install_timing.store(expected_ms != 0U, std::memory_order_relaxed);
+  s_phase.store(UpdatePhase::kInstalling, std::memory_order_relaxed);
+  s_percent.store(0U, std::memory_order_relaxed);
+  s_done.store(0U, std::memory_order_relaxed);
+  s_total.store(expected_ms, std::memory_order_relaxed);
+  s_success.store(true, std::memory_order_relaxed);
+  s_has_status.store(true, std::memory_order_relaxed);
+  s_active.store(true, std::memory_order_release);
+}
+
+void N32UpdateStatus::Tick()
+{
+  if (!s_active.load(std::memory_order_acquire) ||
+      s_phase.load(std::memory_order_relaxed) != UpdatePhase::kInstalling)
+  {
+    return;
+  }
+  const uint32_t elapsed =
+      NowMs() - s_install_start_ms.load(std::memory_order_relaxed);
+  if (elapsed > kOtaInstallTimeoutMs)
+  {
+    N32UpdateStatus::Finish(false);
+  }
+}
+
 void N32UpdateStatus::Finish(bool success)
 {
+  s_install_timing.store(false, std::memory_order_relaxed);
   s_success.store(success, std::memory_order_relaxed);
   s_phase.store(success ? UpdatePhase::kComplete : UpdatePhase::kFailed,
                 std::memory_order_relaxed);
@@ -251,7 +287,7 @@ void N32UpdateStatus::Finish(bool success)
 
 N32UpdateSnapshot N32UpdateStatus::Get()
 {
-  return {
+  N32UpdateSnapshot snapshot = {
       s_has_status.load(std::memory_order_acquire),
       s_active.load(std::memory_order_acquire),
       s_success.load(std::memory_order_relaxed),
@@ -262,6 +298,19 @@ N32UpdateSnapshot N32UpdateStatus::Get()
       s_done.load(std::memory_order_relaxed),
       s_total.load(std::memory_order_relaxed),
   };
+  if (snapshot.active && snapshot.phase == UpdatePhase::kInstalling &&
+      s_install_timing.load(std::memory_order_relaxed))
+  {
+    const uint32_t elapsed =
+        NowMs() - s_install_start_ms.load(std::memory_order_relaxed);
+    const uint32_t expected =
+        s_install_expected_ms.load(std::memory_order_relaxed);
+    snapshot.percent = static_cast<uint8_t>(
+        expected == 0U ? 0U : std::min<uint32_t>(100U, elapsed * 100U / expected));
+    snapshot.done = std::min(elapsed, expected);
+    snapshot.total = expected;
+  }
+  return snapshot;
 }
 
 }  // namespace XrDap

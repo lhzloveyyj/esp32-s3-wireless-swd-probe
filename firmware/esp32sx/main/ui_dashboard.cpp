@@ -58,7 +58,7 @@ constexpr uint32_t kHandlerMaxSleepMs = 5;
 constexpr uint8_t kAutoPageCount = 4;
 constexpr uint8_t kUpdatePage = 4;
 constexpr uint32_t kUpdateTimerPeriodMs = 100;
-constexpr uint32_t kUpdateResultHoldMs = 2500;
+constexpr uint32_t kUpdateResultHoldMs = 2000;
 constexpr uint32_t kBackground = 0x080D18;
 constexpr uint32_t kPanel = 0x142033;
 constexpr uint32_t kWhite = 0xF3F6FC;
@@ -109,6 +109,8 @@ const char* UpdatePhaseText(UpdatePhase phase)
       return "ERASING";
     case UpdatePhase::kProgramming:
       return "PROGRAMMING";
+    case UpdatePhase::kInstalling:
+      return "N32 INSTALL";
     case UpdatePhase::kVerifying:
       return "VERIFYING";
     case UpdatePhase::kRebooting:
@@ -339,6 +341,7 @@ void UiDashboard::UpdateData()
 
 void UiDashboard::UpdateFirmwarePage()
 {
+  N32UpdateStatus::Tick();
   const N32UpdateSnapshot status = N32UpdateStatus::Get();
   if (!status.has_status)
   {
@@ -364,13 +367,50 @@ void UiDashboard::UpdateFirmwarePage()
   }
 
   char text[48];
-  lv_label_set_text(update_mode_label_, UpdateModeText(status.mode));
-  lv_label_set_text(update_phase_label_, UpdatePhaseText(status.phase));
-  std::snprintf(text, sizeof(text), "%u%%", status.percent);
-  lv_label_set_text(update_percent_label_, text);
+  const bool ota = status.mode == UpdateMode::kUsbOta;
+  if (ota && status.phase == UpdatePhase::kInstalling)
+  {
+    lv_label_set_text(update_mode_label_, "USB OTA  STEP 2/2");
+  }
+  else if (ota && status.phase == UpdatePhase::kComplete)
+  {
+    lv_label_set_text(update_mode_label_, "USB OTA  DONE");
+  }
+  else if (ota)
+  {
+    lv_label_set_text(update_mode_label_, "USB OTA  STEP 1/2");
+  }
+  else
+  {
+    lv_label_set_text(update_mode_label_, UpdateModeText(status.mode));
+  }
+  const char* phase_text = UpdatePhaseText(status.phase);
+  if (ota && status.phase == UpdatePhase::kProgramming)
+  {
+    phase_text = "DOWNLOADING";
+  }
+  else if (ota && status.phase == UpdatePhase::kComplete)
+  {
+    phase_text = "OK";
+  }
+  lv_label_set_text(update_phase_label_, phase_text);
+  if (ota && status.phase == UpdatePhase::kComplete)
+  {
+    lv_label_set_text(update_percent_label_, "OK");
+  }
+  else
+  {
+    std::snprintf(text, sizeof(text), "%u%%", status.percent);
+    lv_label_set_text(update_percent_label_, text);
+  }
   lv_bar_set_value(update_bar_, status.percent, LV_ANIM_OFF);
 
-  if (status.total != 0U)
+  if (ota && status.phase == UpdatePhase::kInstalling && status.total != 0U)
+  {
+    std::snprintf(text, sizeof(text), "%.1f / %.1f s", status.done / 1000.0,
+                  status.total / 1000.0);
+  }
+  else if (status.total != 0U)
   {
     std::snprintf(text, sizeof(text), "%.1f / %.1f KiB", status.done / 1024.0,
                   status.total / 1024.0);
