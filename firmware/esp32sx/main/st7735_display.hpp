@@ -12,14 +12,13 @@
 namespace XrDap
 {
 
-/// 80x160 ST7735S，SPI2，CS=GPIO21。
+/// 160x80 横屏 ST7735S，SPI2，CS=GPIO21。
 class St7735Display
 {
  public:
   bool Start(int core);
   bool DrawBitmap(int x_start, int y_start, int x_end, int y_end, const void* pixels);
   bool FillRect(int x_start, int y_start, int x_end, int y_end, uint16_t rgb565);
-  bool ShowTestPattern();
   bool IsReady() const { return ready_.load(); }
 
  private:
@@ -40,7 +39,7 @@ class St7735Display
   SemaphoreHandle_t io_mutex_ = nullptr;
   SemaphoreHandle_t flush_done_ = nullptr;
   esp_lcd_panel_io_handle_t io_ = nullptr;
-  alignas(64) uint16_t strip_buffer_[80 * 4] = {};
+  alignas(64) uint16_t strip_buffer_[160 * 4] = {};
 };
 
 }  // namespace XrDap

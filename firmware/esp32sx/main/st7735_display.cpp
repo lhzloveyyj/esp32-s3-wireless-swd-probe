@@ -20,21 +20,15 @@ constexpr int kMosiGpio = 10;
 constexpr int kResetGpio = 11;
 constexpr int kDcGpio = 12;
 constexpr int kCsGpio = 21;
-constexpr int kWidth = 80;
-constexpr int kHeight = 160;
-constexpr int kOffsetX = 26;
-constexpr int kOffsetY = 1;
+constexpr int kWidth = 160;
+constexpr int kHeight = 80;
+constexpr int kOffsetX = 1;
+constexpr int kOffsetY = 26;
 constexpr int kStripLines = 4;
 constexpr uint32_t kPixelClockHz = 10U * 1000U * 1000U;
 constexpr uint32_t kTaskStack = 4096;
 constexpr unsigned kTaskPriority = 3;
 
-uint16_t Color(uint8_t r, uint8_t g, uint8_t b)
-{
-  const uint16_t native =
-      static_cast<uint16_t>(((r & 0xF8U) << 8) | ((g & 0xFCU) << 3) | (b >> 3));
-  return static_cast<uint16_t>((native >> 8) | (native << 8));
-}
 }  // namespace
 
 bool St7735Display::Start(int core)
@@ -165,7 +159,7 @@ bool St7735Display::Init()
   const uint8_t pwctr4[] = {0x8A, 0x2A};
   const uint8_t pwctr5[] = {0x8A, 0xEE};
   const uint8_t vmctr1[] = {0x0E};
-  const uint8_t madctl[] = {0xC8};
+  const uint8_t madctl[] = {0xA8};
   const uint8_t colmod[] = {0x05};
   const uint8_t gamma_p[] = {0x02, 0x1C, 0x07, 0x12, 0x37, 0x32,
                              0x29, 0x2D, 0x29, 0x25, 0x2B, 0x39,
@@ -205,7 +199,7 @@ bool St7735Display::Init()
   }
 
   ready_.store(true);
-  ESP_LOGI(kTag, "ready: 80x160, SCL=%d SDA=%d RES=%d DC=%d CS=%d, offset=%d,%d",
+  ESP_LOGI(kTag, "ready: 160x80, SCL=%d SDA=%d RES=%d DC=%d CS=%d, offset=%d,%d",
            kSclkGpio, kMosiGpio, kResetGpio, kDcGpio, kCsGpio, kOffsetX, kOffsetY);
   return true;
 }
@@ -271,33 +265,12 @@ bool St7735Display::FillRect(int x_start, int y_start, int x_end, int y_end,
   return true;
 }
 
-bool St7735Display::ShowTestPattern()
-{
-  const uint16_t colors[] = {
-      Color(255, 0, 0),   Color(0, 255, 0),   Color(0, 0, 255),
-      Color(255, 255, 0), Color(0, 255, 255), Color(255, 0, 255),
-      Color(255, 255, 255), Color(0, 0, 0),
-  };
-  for (int band = 0; band < 8; ++band)
-  {
-    if (!FillRect(0, band * 20, kWidth, (band + 1) * 20, colors[band]))
-    {
-      return false;
-    }
-  }
-  return true;
-}
-
 void St7735Display::Run()
 {
   if (!Init())
   {
     vTaskDelete(nullptr);
     return;
-  }
-  if (!ShowTestPattern())
-  {
-    ESP_LOGW(kTag, "test pattern failed");
   }
   vTaskDelete(nullptr);
 }

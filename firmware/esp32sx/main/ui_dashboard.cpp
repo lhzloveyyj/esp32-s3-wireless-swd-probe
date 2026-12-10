@@ -50,7 +50,7 @@ namespace
 constexpr char kTag[] = "ui";
 constexpr uint32_t kStackSize = 16 * 1024;
 constexpr unsigned kPriority = 4;
-constexpr uint32_t kPagePeriodMs = 4000;
+constexpr uint32_t kPagePeriodMs = 3500;
 constexpr uint32_t kDataPeriodMs = 1000;
 constexpr uint32_t kBackground = 0x080D18;
 constexpr uint32_t kPanel = 0x142033;
@@ -119,7 +119,7 @@ lv_obj_t* UiDashboard::CreatePage(const char* title, uint32_t color,
                                   const char* page_number)
 {
   lv_obj_t* page = lv_obj_create(nullptr);
-  lv_obj_set_size(page, 80, 160);
+  lv_obj_set_size(page, 160, 80);
   lv_obj_set_style_bg_color(page, lv_color_hex(kBackground), 0);
   lv_obj_set_style_bg_opa(page, LV_OPA_COVER, 0);
   lv_obj_set_style_border_width(page, 0, 0);
@@ -128,56 +128,100 @@ lv_obj_t* UiDashboard::CreatePage(const char* title, uint32_t color,
 
   lv_obj_t* header = lv_obj_create(page);
   lv_obj_set_pos(header, 0, 0);
-  lv_obj_set_size(header, 80, 20);
+  lv_obj_set_size(header, 160, 18);
   lv_obj_set_style_bg_color(header, lv_color_hex(color), 0);
   lv_obj_set_style_bg_opa(header, LV_OPA_COVER, 0);
   lv_obj_set_style_border_width(header, 0, 0);
   lv_obj_set_style_radius(header, 0, 0);
   lv_obj_set_style_pad_all(header, 0, 0);
-  AddLabel(header, 4, 3, title, kWhite, &lv_font_montserrat_12);
+  AddLabel(header, 4, 2, title, kWhite, &lv_font_montserrat_12);
 
-  AddLabel(page, 68, 146, page_number, kMuted, &lv_font_montserrat_10);
+  AddLabel(page, 142, 4, page_number, kWhite, &lv_font_montserrat_10);
   return page;
+}
+
+lv_obj_t* UiDashboard::AddCard(lv_obj_t* parent, int x, int y, int width, int height)
+{
+  lv_obj_t* card = lv_obj_create(parent);
+  lv_obj_set_pos(card, x, y);
+  lv_obj_set_size(card, width, height);
+  lv_obj_set_style_bg_color(card, lv_color_hex(kPanel), 0);
+  lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_width(card, 0, 0);
+  lv_obj_set_style_radius(card, 6, 0);
+  lv_obj_set_style_pad_all(card, 0, 0);
+  lv_obj_set_scrollbar_mode(card, LV_SCROLLBAR_MODE_OFF);
+  return card;
 }
 
 void UiDashboard::BuildUi()
 {
-  pages_[0] = CreatePage("SYSTEM", kBlue, "1/3");
-  AddLabel(pages_[0], 5, 27, "Wi-Fi", kMuted);
-  wifi_label_ = AddLabel(pages_[0], 5, 41, WifiText(), kGreen, &lv_font_montserrat_12);
-  AddLabel(pages_[0], 5, 60, "SSID", kMuted);
-  AddLabel(pages_[0], 5, 74, "XR-DAP-S3", kWhite);
-  AddLabel(pages_[0], 5, 93, "IP", kMuted);
-  AddLabel(pages_[0], 5, 107, "192.168.4.1", kWhite);
-  AddLabel(pages_[0], 5, 128, "SWD  3241", kGreen);
+  pages_[0] = CreatePage("DEVICE", kBlue, "1/4");
+  lv_obj_t* board = AddCard(pages_[0], 4, 22, 74, 25);
+  AddLabel(board, 5, 2, "BOARD", kMuted);
+  AddLabel(board, 5, 12, "XR-DAP-S3", kWhite, &lv_font_montserrat_12);
+  lv_obj_t* link = AddCard(pages_[0], 82, 22, 74, 25);
+  AddLabel(link, 5, 2, "WI-FI", kMuted);
+  wifi_label_ = AddLabel(link, 5, 12, WifiText(), kGreen, &lv_font_montserrat_12);
+  lv_obj_t* battery = AddCard(pages_[0], 4, 51, 152, 25);
+  AddLabel(battery, 5, 2, "BATTERY", kMuted);
+  battery_label_ = AddLabel(battery, 122, 2, "--%", kOrange,
+                            &lv_font_montserrat_12);
+  battery_bar_ = lv_bar_create(battery);
+  lv_obj_set_pos(battery_bar_, 5, 17);
+  lv_obj_set_size(battery_bar_, 142, 5);
+  lv_bar_set_range(battery_bar_, 0, 100);
+  lv_bar_set_value(battery_bar_, 0, LV_ANIM_OFF);
+  lv_obj_set_style_bg_color(battery_bar_, lv_color_hex(0x2A3547), 0);
+  lv_obj_set_style_bg_color(battery_bar_, lv_color_hex(kGreen), LV_PART_INDICATOR);
+  lv_obj_set_style_radius(battery_bar_, 3, 0);
+  lv_obj_set_style_radius(battery_bar_, 3, LV_PART_INDICATOR);
 
-  pages_[1] = CreatePage("PORTS", kOrange, "2/3");
-  AddLabel(pages_[1], 5, 28, "UART", kMuted);
-  AddLabel(pages_[1], 43, 28, "23", kWhite);
-  AddLabel(pages_[1], 5, 48, "ESP", kMuted);
-  AddLabel(pages_[1], 43, 48, "3334", kWhite);
-  AddLabel(pages_[1], 5, 68, "USB", kMuted);
-  AddLabel(pages_[1], 43, 68, "3335", kGreen);
-  AddLabel(pages_[1], 5, 88, "OTA", kMuted);
-  AddLabel(pages_[1], 43, 88, "3336", kGreen);
-  AddLabel(pages_[1], 5, 108, "DAP", kMuted);
-  AddLabel(pages_[1], 43, 108, "3241", kGreen);
-  AddLabel(pages_[1], 5, 128, "USB CDC HOST", kBlue);
+  pages_[1] = CreatePage("NETWORK", kOrange, "2/4");
+  lv_obj_t* hotspot = AddCard(pages_[1], 4, 22, 74, 54);
+  AddLabel(hotspot, 5, 2, "HOTSPOT", kMuted);
+  AddLabel(hotspot, 5, 13, "XR-DAP-S3", kWhite);
+  AddLabel(hotspot, 5, 29, "PASSWORD", kMuted);
+  AddLabel(hotspot, 5, 40, "12345678", kWhite, &lv_font_montserrat_12);
+  lv_obj_t* address = AddCard(pages_[1], 82, 22, 74, 25);
+  AddLabel(address, 5, 2, "IP ADDRESS", kMuted);
+  AddLabel(address, 5, 12, "192.168.4.1", kGreen);
+  lv_obj_t* web = AddCard(pages_[1], 82, 51, 74, 25);
+  AddLabel(web, 5, 2, "ESP TERMINAL", kMuted);
+  AddLabel(web, 5, 12, "TCP 3334", kWhite, &lv_font_montserrat_12);
 
-  pages_[2] = CreatePage("MEMORY", kGreen, "3/3");
-  AddLabel(pages_[2], 5, 27, "INTERNAL", kMuted);
-  heap_label_ = AddLabel(pages_[2], 5, 42, "--", kWhite);
-  AddLabel(pages_[2], 5, 66, "PSRAM", kMuted);
-  psram_label_ = AddLabel(pages_[2], 5, 81, "--", kWhite);
-  AddLabel(pages_[2], 5, 106, "UPTIME", kMuted);
-  uptime_label_ = AddLabel(pages_[2], 5, 121, "--", kWhite);
+  pages_[2] = CreatePage("INTERFACES", kGreen, "3/4");
+  lv_obj_t* uart = AddCard(pages_[2], 4, 22, 74, 25);
+  AddLabel(uart, 5, 2, "UART", kMuted);
+  AddLabel(uart, 5, 12, "TCP 23", kWhite, &lv_font_montserrat_12);
+  lv_obj_t* dap = AddCard(pages_[2], 82, 22, 74, 25);
+  AddLabel(dap, 5, 2, "SWD / DAP", kMuted);
+  AddLabel(dap, 5, 12, "TCP 3241", kGreen, &lv_font_montserrat_12);
+  lv_obj_t* usb = AddCard(pages_[2], 4, 51, 74, 25);
+  AddLabel(usb, 5, 2, "USB DATA", kMuted);
+  AddLabel(usb, 5, 12, "TCP 3335", kWhite, &lv_font_montserrat_12);
+  lv_obj_t* ota = AddCard(pages_[2], 82, 51, 74, 25);
+  AddLabel(ota, 5, 2, "USB OTA", kMuted);
+  AddLabel(ota, 5, 12, "TCP 3336", kGreen, &lv_font_montserrat_12);
+
+  pages_[3] = CreatePage("MEMORY", kBlue, "4/4");
+  lv_obj_t* internal = AddCard(pages_[3], 4, 22, 74, 25);
+  AddLabel(internal, 5, 2, "INTERNAL", kMuted);
+  heap_label_ = AddLabel(internal, 5, 12, "--", kWhite, &lv_font_montserrat_12);
+  lv_obj_t* psram = AddCard(pages_[3], 82, 22, 74, 25);
+  AddLabel(psram, 5, 2, "PSRAM", kMuted);
+  psram_label_ = AddLabel(psram, 5, 12, "--", kWhite, &lv_font_montserrat_12);
+  lv_obj_t* uptime = AddCard(pages_[3], 4, 51, 152, 25);
+  AddLabel(uptime, 5, 2, "UPTIME", kMuted);
+  uptime_label_ = AddLabel(uptime, 5, 12, "--", kWhite, &lv_font_montserrat_12);
 }
 
 void UiDashboard::OnPageTimer(lv_timer_t* timer)
 {
   auto* self = static_cast<UiDashboard*>(lv_timer_get_user_data(timer));
-  self->page_ = static_cast<uint8_t>((self->page_ + 1U) % 3U);
-  lv_screen_load(self->pages_[self->page_]);
+  self->page_ = static_cast<uint8_t>((self->page_ + 1U) % 4U);
+  lv_screen_load_anim(self->pages_[self->page_], LV_SCR_LOAD_ANIM_MOVE_LEFT, 240, 0,
+                      false);
 }
 
 void UiDashboard::OnDataTimer(lv_timer_t* timer)
@@ -223,7 +267,7 @@ void UiDashboard::Run()
 
   lv_init();
   lv_tick_set_cb(&TickMs);
-  display_driver_ = lv_display_create(80, 160);
+  display_driver_ = lv_display_create(160, 80);
   if (display_driver_ == nullptr)
   {
     ESP_LOGE(kTag, "LVGL display allocation failed");

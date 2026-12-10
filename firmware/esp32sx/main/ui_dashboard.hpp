@@ -26,6 +26,7 @@ class UiDashboard
   void Run();
   void BuildUi();
   lv_obj_t* CreatePage(const char* title, uint32_t color, const char* page_number);
+  lv_obj_t* AddCard(lv_obj_t* parent, int x, int y, int width, int height);
   lv_obj_t* AddLabel(lv_obj_t* parent, int x, int y, const char* text, uint32_t color,
                      const lv_font_t* font = nullptr);
   void UpdateData();
@@ -35,15 +36,17 @@ class UiDashboard
   bool started_ = false;
   uint8_t page_ = 0;
   lv_display_t* display_driver_ = nullptr;
-  lv_obj_t* pages_[3] = {};
+  lv_obj_t* pages_[4] = {};
   lv_obj_t* heap_label_ = nullptr;
   lv_obj_t* psram_label_ = nullptr;
   lv_obj_t* uptime_label_ = nullptr;
   lv_obj_t* wifi_label_ = nullptr;
+  lv_obj_t* battery_label_ = nullptr;
+  lv_obj_t* battery_bar_ = nullptr;
   lv_timer_t* page_timer_ = nullptr;
   lv_timer_t* data_timer_ = nullptr;
-  alignas(64) uint8_t draw_buffer_1_[80 * 20 * sizeof(uint16_t)] = {};
-  alignas(64) uint8_t draw_buffer_2_[80 * 20 * sizeof(uint16_t)] = {};
+  alignas(64) uint8_t draw_buffer_1_[160 * 8 * sizeof(uint16_t)] = {};
+  alignas(64) uint8_t draw_buffer_2_[160 * 8 * sizeof(uint16_t)] = {};
 };
 
 }  // namespace XrDap
