@@ -52,6 +52,8 @@ constexpr uint32_t kStackSize = 16 * 1024;
 constexpr unsigned kPriority = 4;
 constexpr uint32_t kPagePeriodMs = 3500;
 constexpr uint32_t kDataPeriodMs = 1000;
+constexpr uint32_t kAnimationPeriodMs = 160;
+constexpr uint32_t kHandlerMaxSleepMs = 5;
 constexpr uint32_t kBackground = 0x080D18;
 constexpr uint32_t kPanel = 0x142033;
 constexpr uint32_t kWhite = 0xF3F6FC;
@@ -219,9 +221,19 @@ void UiDashboard::BuildUi()
 void UiDashboard::OnPageTimer(lv_timer_t* timer)
 {
   auto* self = static_cast<UiDashboard*>(lv_timer_get_user_data(timer));
+  lv_obj_t* previous_page = lv_screen_active();
   self->page_ = static_cast<uint8_t>((self->page_ + 1U) % 4U);
-  lv_screen_load_anim(self->pages_[self->page_], LV_SCR_LOAD_ANIM_MOVE_LEFT, 240, 0,
-                      false);
+  lv_screen_load_anim(self->pages_[self->page_], LV_SCR_LOAD_ANIM_MOVE_LEFT,
+                      kAnimationPeriodMs, 0, false);
+
+  if (lv_anim_t* next_anim = lv_anim_get(self->pages_[self->page_], nullptr))
+  {
+    lv_anim_set_path_cb(next_anim, lv_anim_path_ease_in_out);
+  }
+  if (lv_anim_t* previous_anim = lv_anim_get(previous_page, nullptr))
+  {
+    lv_anim_set_path_cb(previous_anim, lv_anim_path_ease_in_out);
+  }
 }
 
 void UiDashboard::OnDataTimer(lv_timer_t* timer)
@@ -275,8 +287,8 @@ void UiDashboard::Run()
     return;
   }
   lv_display_set_color_format(display_driver_, LV_COLOR_FORMAT_RGB565_SWAPPED);
-  lv_display_set_buffers(display_driver_, draw_buffer_1_, draw_buffer_2_,
-                         sizeof(draw_buffer_1_), LV_DISPLAY_RENDER_MODE_PARTIAL);
+  lv_display_set_buffers(display_driver_, draw_buffer_, nullptr, sizeof(draw_buffer_),
+                         LV_DISPLAY_RENDER_MODE_PARTIAL);
   lv_display_set_flush_cb(display_driver_, &UiDashboard::Flush);
   lv_display_set_user_data(display_driver_, this);
   lv_display_set_default(display_driver_);
@@ -291,7 +303,10 @@ void UiDashboard::Run()
   for (;;)
   {
     const uint32_t wait_ms = lv_timer_handler();
-    vTaskDelay(pdMS_TO_TICKS(wait_ms > 20U ? 20U : (wait_ms == 0U ? 1U : wait_ms)));
+    vTaskDelay(pdMS_TO_TICKS(
+        wait_ms > kHandlerMaxSleepMs
+            ? kHandlerMaxSleepMs
+            : (wait_ms == 0U ? 1U : wait_ms)));
   }
 }
 

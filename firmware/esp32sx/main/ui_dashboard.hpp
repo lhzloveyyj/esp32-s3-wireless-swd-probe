@@ -10,7 +10,7 @@ namespace XrDap
 
 class St7735Display;
 
-/// 三页自动轮播状态仪表盘。
+/// 四页自动轮播状态仪表盘。
 class UiDashboard
 {
  public:
@@ -45,8 +45,8 @@ class UiDashboard
   lv_obj_t* battery_bar_ = nullptr;
   lv_timer_t* page_timer_ = nullptr;
   lv_timer_t* data_timer_ = nullptr;
-  alignas(64) uint8_t draw_buffer_1_[160 * 8 * sizeof(uint16_t)] = {};
-  alignas(64) uint8_t draw_buffer_2_[160 * 8 * sizeof(uint16_t)] = {};
+  // 单块全屏缓冲让换页动画尽量一次刷新完成，同时把额外内部 RAM 控制在 25.6 KiB。
+  alignas(64) uint8_t draw_buffer_[160 * 80 * sizeof(uint16_t)] = {};
 };
 
 }  // namespace XrDap

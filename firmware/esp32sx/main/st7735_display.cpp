@@ -25,7 +25,9 @@ constexpr int kHeight = 80;
 constexpr int kOffsetX = 1;
 constexpr int kOffsetY = 26;
 constexpr int kStripLines = 4;
-constexpr uint32_t kPixelClockHz = 10U * 1000U * 1000U;
+constexpr uint32_t kPixelClockHz = 60U * 1000U * 1000U;
+constexpr size_t kMaxTransferBytes =
+    static_cast<size_t>(kWidth) * static_cast<size_t>(kHeight) * sizeof(uint16_t);
 constexpr uint32_t kTaskStack = 4096;
 constexpr unsigned kTaskPriority = 3;
 
@@ -116,7 +118,7 @@ bool St7735Display::Init()
   bus.sclk_io_num = kSclkGpio;
   bus.quadwp_io_num = -1;
   bus.quadhd_io_num = -1;
-  bus.max_transfer_sz = kWidth * kStripLines * static_cast<int>(sizeof(uint16_t));
+  bus.max_transfer_sz = kMaxTransferBytes;
   esp_err_t err = spi_bus_initialize(kHost, &bus, SPI_DMA_CH_AUTO);
   if (err != ESP_OK)
   {
