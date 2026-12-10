@@ -6,8 +6,10 @@
 #include "config.hpp"
 #include "driver/gpio.h"
 #include "driver/uart.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/idf_additions.h"
 #include "freertos/task.h"
 #include "lwip/sockets.h"
 
@@ -20,8 +22,8 @@ constexpr size_t kRxBufferSize = 8192;
 constexpr size_t kTxBufferSize = 4096;
 constexpr int kEventQueueSize = 16;
 constexpr uint32_t kReadTimeoutMs = 10;
-constexpr uint32_t kServerStack = 6144;
-constexpr uint32_t kUplinkStack = 4096;
+constexpr uint32_t kServerStack = 8192;
+constexpr uint32_t kUplinkStack = 8192;
 constexpr unsigned kServerPriority = 8;
 constexpr unsigned kUplinkPriority = 8;
 constexpr size_t kUartWriteChunk = 64;
@@ -36,8 +38,10 @@ bool WirelessUartTcpBridge::Start(int core)
   }
   started_ = true;
   core_ = core;
-  return xTaskCreatePinnedToCore(&WirelessUartTcpBridge::ServerTaskEntry, "wireless_uart",
-                                 kServerStack, this, kServerPriority, nullptr, core) == pdPASS;
+  return xTaskCreatePinnedToCoreWithCaps(
+             &WirelessUartTcpBridge::ServerTaskEntry, "wireless_uart", kServerStack, this,
+             kServerPriority, nullptr, core,
+             MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS;
 }
 
 void WirelessUartTcpBridge::ServerTaskEntry(void* arg)
@@ -102,7 +106,7 @@ void WirelessUartTcpBridge::UplinkTaskEntry(void* arg)
   bridge->session_active_.store(false);
   shutdown(bridge->session_fd_, SHUT_RDWR);
   xSemaphoreGive(bridge->peer_done_);
-  vTaskDelete(nullptr);
+  vTaskDeleteWithCaps(nullptr);
 }
 
 bool WirelessUartTcpBridge::InitUart()
@@ -260,8 +264,9 @@ void WirelessUartTcpBridge::RunSession(int fd)
   uart_flush_input(static_cast<uart_port_t>(Config::kWirelessUartPort));
   (void)xSemaphoreTake(peer_done_, 0);
 
-  if (xTaskCreatePinnedToCore(&WirelessUartTcpBridge::UplinkTaskEntry, "wireless_uart_rx",
-                              kUplinkStack, this, kUplinkPriority, nullptr, core_) != pdPASS)
+  if (xTaskCreatePinnedToCoreWithCaps(
+          &WirelessUartTcpBridge::UplinkTaskEntry, "wireless_uart_rx", kUplinkStack, this,
+          kUplinkPriority, nullptr, core_, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS)
   {
     ESP_LOGE(kTag, "TCP->UART task creation failed");
     session_active_.store(false);
@@ -291,7 +296,7 @@ void WirelessUartTcpBridge::Run()
 {
   if (!InitUart())
   {
-    vTaskDelete(nullptr);
+    vTaskDeleteWithCaps(nullptr);
     return;
   }
 
@@ -300,7 +305,7 @@ void WirelessUartTcpBridge::Run()
   {
     ESP_LOGE(kTag, "TCP listen on port %u failed: errno=%d", Config::kWirelessUartTcpPort,
              errno);
-    vTaskDelete(nullptr);
+    vTaskDeleteWithCaps(nullptr);
     return;
   }
   ESP_LOGI(kTag, "wireless UART ready: nc 192.168.4.1 %u", Config::kWirelessUartTcpPort);

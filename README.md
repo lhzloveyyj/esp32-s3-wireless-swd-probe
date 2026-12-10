@@ -105,7 +105,8 @@ ESP 自身的无线命令行使用 `nc 192.168.4.1 3334`，支持 `help`、`stat
 
 N32 USB CDC 原始数据通过 ESP32-S3 USB Host 转发到只读 TCP
 `tcp://192.168.4.1:3335`。启用后原生 USB-Serial/JTAG 让给 USB Host，ESP 烧录和
-命令行继续走 UART0。
+命令行继续走 UART0。N32 USB OTA 使用原始双向中继
+`tcp://192.168.4.1:3336`，OTA 协议仍由 N32 处理。
 
 ## 编译
 

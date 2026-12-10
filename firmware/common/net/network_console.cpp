@@ -10,6 +10,7 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "freertos/idf_additions.h"
 #include "heap_report.hpp"
 #include "lwip/sockets.h"
 #include "wifi_settings.hpp"
@@ -20,7 +21,7 @@ namespace
 {
 constexpr char kTag[] = "net_console";
 constexpr size_t kLineMax = 159;
-constexpr uint32_t kStackSize = 6144;
+constexpr uint32_t kStackSize = 8192;
 constexpr unsigned kPriority = 6;
 
 bool EqualsIgnoreCase(const char* a, const char* b)
@@ -99,8 +100,9 @@ bool NetworkConsole::Start(int core)
     return true;
   }
   started_ = true;
-  return xTaskCreatePinnedToCore(&NetworkConsole::TaskEntry, "net_console", kStackSize, this,
-                                 kPriority, nullptr, core) == pdPASS;
+  return xTaskCreatePinnedToCoreWithCaps(
+             &NetworkConsole::TaskEntry, "net_console", kStackSize, this, kPriority, nullptr,
+             core, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS;
 }
 
 void NetworkConsole::TaskEntry(void* arg)
@@ -211,9 +213,10 @@ void NetworkConsole::PrintTcpPorts(int fd)
                 "  %u  UART1 transparent console\r\n"
                 "  %u  ESP wireless console\r\n"
                 "  %u  CMSIS-DAP over TCP\r\n"
-                "  %u  N32 USB CDC raw data\r\n",
+                "  %u  N32 USB CDC raw data\r\n"
+                "  %u  N32 USB OTA relay\r\n",
                 Config::kWirelessUartTcpPort, Config::kNetworkConsoleTcpPort,
-                Config::kTcpPort, Config::kUsbDataTcpPort);
+                Config::kTcpPort, Config::kUsbDataTcpPort, Config::kUsbOtaTcpPort);
   (void)SendAll(fd, text);
 }
 

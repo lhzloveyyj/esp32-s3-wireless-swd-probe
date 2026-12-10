@@ -17,7 +17,9 @@
 #include <cstdint>
 
 #include "dap_tcp_session.hpp"
+#include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/idf_additions.h"
 #include "freertos/task.h"
 #include "lwip/sockets.h"
 #include "probe_config.hpp"
@@ -52,9 +54,10 @@ class DapTcpServer
   ///       it cannot listen.
   bool Start(int core)
   {
-    return xTaskCreatePinnedToCore(&DapTcpServer::TaskEntry, "xrdap_tcp",
-                                   Config::kNetStack, this, Config::kNetPriority, nullptr,
-                                   core) == pdPASS;
+    return xTaskCreatePinnedToCoreWithCaps(
+               &DapTcpServer::TaskEntry, "xrdap_tcp", Config::kNetStack, this,
+               Config::kNetPriority, nullptr, core,
+               MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS;
   }
 
  private:
@@ -151,7 +154,7 @@ class DapTcpServer
     const int dap_fd = Listen(port_);
     if (dap_fd < 0)
     {
-      vTaskDelete(nullptr);
+      vTaskDeleteWithCaps(nullptr);
       return;
     }
     for (;;)

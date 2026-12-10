@@ -226,4 +226,6 @@ constexpr uint16_t kWirelessUartTcpPort = 23;
 constexpr uint16_t kNetworkConsoleTcpPort = 3334;
 /// N32 USB CDC 原始数据流端口 / N32 USB CDC raw data stream port.
 constexpr uint16_t kUsbDataTcpPort = 3335;
+/// N32 USB OTA 双向中继端口 / N32 USB OTA bidirectional relay port.
+constexpr uint16_t kUsbOtaTcpPort = 3336;
 }  // namespace XrDap::Config

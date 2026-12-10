@@ -28,21 +28,26 @@ constexpr size_t kInBufferSize = 256;
 constexpr size_t kOutBufferSize = 64;
 constexpr size_t kRawStreamPsramSize = 1024 * 1024;
 constexpr size_t kRawStreamInternalSize = 32 * 1024;
+constexpr size_t kOtaStreamPsramSize = 32 * 1024;
+constexpr size_t kOtaStreamInternalSize = 4 * 1024;
 constexpr size_t kReadSize = 8192;
-constexpr uint32_t kReadTimeoutMs = 200;
+constexpr uint32_t kReadTimeoutMs = 20;
 constexpr uint32_t kBatchDelayMs = 2;
-constexpr uint32_t kServerStack = 10240;
-constexpr uint32_t kHostStack = 4096;
-constexpr uint32_t kOpenStack = 4096;
+constexpr uint32_t kServerStack = 12288;
+constexpr uint32_t kOtaStack = 8192;
+constexpr uint32_t kHostStack = 6144;
+constexpr uint32_t kOpenStack = 6144;
 constexpr unsigned kServerPriority = 7;
 constexpr unsigned kHostPriority = 20;
 constexpr unsigned kOpenPriority = 5;
 
 StreamBufferHandle_t s_raw_stream = nullptr;
+StreamBufferHandle_t s_ota_stream = nullptr;
 SemaphoreHandle_t s_disconnected = nullptr;
 SemaphoreHandle_t s_device_lock = nullptr;
 cdc_acm_dev_hdl_t s_device = nullptr;
 volatile bool s_client_active = false;
+volatile bool s_ota_active = false;
 
 bool SendAll(int fd, const uint8_t* data, size_t len)
 {
@@ -74,7 +79,7 @@ bool ClientClosed(int fd)
   return received < 0 && errno != EAGAIN && errno != EWOULDBLOCK;
 }
 
-int Listen()
+int Listen(uint16_t port)
 {
   const int fd = socket(AF_INET, SOCK_STREAM, IPPROTO_IP);
   if (fd < 0)
@@ -86,7 +91,7 @@ int Listen()
   sockaddr_in address = {};
   address.sin_family = AF_INET;
   address.sin_addr.s_addr = htonl(INADDR_ANY);
-  address.sin_port = htons(Config::kUsbDataTcpPort);
+  address.sin_port = htons(port);
   if (bind(fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0 ||
       listen(fd, 1) != 0)
   {
@@ -94,6 +99,25 @@ int Listen()
     return -1;
   }
   return fd;
+}
+
+bool UsbWrite(const uint8_t* data, size_t len, uint32_t timeout_ms)
+{
+  if (data == nullptr || len == 0U)
+  {
+    return false;
+  }
+  cdc_acm_dev_hdl_t device = nullptr;
+  if (xSemaphoreTake(s_device_lock, portMAX_DELAY) == pdTRUE)
+  {
+    device = s_device;
+    xSemaphoreGive(s_device_lock);
+  }
+  if (device == nullptr)
+  {
+    return false;
+  }
+  return cdc_acm_host_data_tx_blocking(device, data, len, timeout_ms) == ESP_OK;
 }
 
 void ConfigureSocket(int fd)
@@ -148,11 +172,98 @@ void ServeClient(int fd)
 
 bool DataCallback(const uint8_t* data, size_t len, void*)
 {
-  if (s_client_active && s_raw_stream != nullptr && data != nullptr && len != 0U)
+  if (data == nullptr || len == 0U)
+  {
+    return true;
+  }
+  if (s_client_active && s_raw_stream != nullptr)
   {
     (void)xStreamBufferSend(s_raw_stream, data, len, 0);
   }
+  if (s_ota_active && s_ota_stream != nullptr)
+  {
+    (void)xStreamBufferSend(s_ota_stream, data, len, 0);
+  }
   return true;
+}
+
+void ServeOtaClient(int fd)
+{
+  ConfigureSocket(fd);
+  xStreamBufferReset(s_ota_stream);
+  s_ota_active = true;
+
+  static uint8_t buffer[2048];
+  while (true)
+  {
+    bool activity = false;
+    int received = recv(fd, buffer, sizeof(buffer), MSG_DONTWAIT);
+    if (received == 0)
+    {
+      break;
+    }
+    if (received < 0)
+    {
+      if (errno != EAGAIN && errno != EWOULDBLOCK)
+      {
+        break;
+      }
+      received = 0;
+    }
+    if (received > 0)
+    {
+      if (!UsbWrite(buffer, static_cast<size_t>(received), 1000))
+      {
+        ESP_LOGW(kTag, "N32 USB OTA write failed");
+        break;
+      }
+      activity = true;
+    }
+
+    const int usb_received =
+        static_cast<int>(xStreamBufferReceive(s_ota_stream, buffer, sizeof(buffer), 0));
+    if (usb_received > 0)
+    {
+      activity = true;
+      if (!SendAll(fd, buffer, static_cast<size_t>(usb_received)))
+      {
+        break;
+      }
+    }
+    if (!activity)
+    {
+      vTaskDelay(pdMS_TO_TICKS(1));
+    }
+  }
+
+  s_ota_active = false;
+  xStreamBufferReset(s_ota_stream);
+}
+
+void OtaServerTask(void*)
+{
+  const int listen_fd = Listen(Config::kUsbOtaTcpPort);
+  if (listen_fd < 0)
+  {
+    ESP_LOGE(kTag, "OTA TCP listen %u failed: errno=%d", Config::kUsbOtaTcpPort,
+             errno);
+    vTaskDeleteWithCaps(nullptr);
+    return;
+  }
+  ESP_LOGI(kTag, "N32 USB OTA relay ready: tcp://192.168.4.1:%u",
+           Config::kUsbOtaTcpPort);
+  for (;;)
+  {
+    const int fd = accept(listen_fd, nullptr, nullptr);
+    if (fd < 0)
+    {
+      vTaskDelay(pdMS_TO_TICKS(200));
+      continue;
+    }
+    ServeOtaClient(fd);
+    shutdown(fd, SHUT_RDWR);
+    close(fd);
+  }
 }
 
 void DeviceEventCallback(const cdc_acm_host_dev_event_data_t* event, void*)
@@ -239,8 +350,9 @@ bool UsbDataStream::Start(int core)
   }
   started_ = true;
   core_ = core;
-  return xTaskCreatePinnedToCore(&UsbDataStream::TaskEntry, "usb_data", kServerStack, this,
-                                 kServerPriority, nullptr, core) == pdPASS;
+  return xTaskCreatePinnedToCoreWithCaps(
+             &UsbDataStream::TaskEntry, "usb_data", kServerStack, this, kServerPriority,
+             nullptr, core, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS;
 }
 
 void UsbDataStream::TaskEntry(void* arg)
@@ -261,10 +373,20 @@ void UsbDataStream::Run()
   {
     s_raw_stream = xStreamBufferCreate(kRawStreamInternalSize, 1);
   }
-  if (s_disconnected == nullptr || s_device_lock == nullptr || s_raw_stream == nullptr)
+#if CONFIG_SPIRAM
+  s_ota_stream =
+      xStreamBufferCreateWithCaps(kOtaStreamPsramSize, 1,
+                                  MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#endif
+  if (s_ota_stream == nullptr)
+  {
+    s_ota_stream = xStreamBufferCreate(kOtaStreamInternalSize, 1);
+  }
+  if (s_disconnected == nullptr || s_device_lock == nullptr || s_raw_stream == nullptr ||
+      s_ota_stream == nullptr)
   {
     ESP_LOGE(kTag, "USB data synchronization allocation failed");
-    vTaskDelete(nullptr);
+    vTaskDeleteWithCaps(nullptr);
     return;
   }
 
@@ -275,36 +397,44 @@ void UsbDataStream::Run()
   if (err != ESP_OK)
   {
     ESP_LOGE(kTag, "usb_host_install failed: %s", esp_err_to_name(err));
-    vTaskDelete(nullptr);
+    vTaskDeleteWithCaps(nullptr);
     return;
   }
-  if (xTaskCreatePinnedToCore(HostEventTask, "usb_host", kHostStack, nullptr, kHostPriority,
-                              nullptr, core_) != pdPASS)
+  if (xTaskCreatePinnedToCoreWithCaps(HostEventTask, "usb_host", kHostStack, nullptr,
+                                      kHostPriority, nullptr, core_,
+                                      MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS)
   {
     ESP_LOGE(kTag, "USB host event task creation failed");
-    vTaskDelete(nullptr);
+    vTaskDeleteWithCaps(nullptr);
     return;
   }
   err = cdc_acm_host_install(nullptr);
   if (err != ESP_OK)
   {
     ESP_LOGE(kTag, "cdc_acm_host_install failed: %s", esp_err_to_name(err));
-    vTaskDelete(nullptr);
+    vTaskDeleteWithCaps(nullptr);
     return;
   }
-  if (xTaskCreatePinnedToCore(OpenTask, "usb_open", kOpenStack, nullptr, kOpenPriority,
-                              nullptr, core_) != pdPASS)
+  if (xTaskCreatePinnedToCoreWithCaps(OpenTask, "usb_open", kOpenStack, nullptr,
+                                      kOpenPriority, nullptr, core_,
+                                      MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS)
   {
     ESP_LOGE(kTag, "USB CDC open task creation failed");
-    vTaskDelete(nullptr);
+    vTaskDeleteWithCaps(nullptr);
     return;
   }
+  if (xTaskCreatePinnedToCoreWithCaps(OtaServerTask, "usb_ota", kOtaStack, nullptr,
+                                      kServerPriority, nullptr, core_,
+                                      MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS)
+  {
+    ESP_LOGE(kTag, "USB OTA server task creation failed");
+  }
 
-  const int listen_fd = Listen();
+  const int listen_fd = Listen(Config::kUsbDataTcpPort);
   if (listen_fd < 0)
   {
     ESP_LOGE(kTag, "TCP listen %u failed: errno=%d", Config::kUsbDataTcpPort, errno);
-    vTaskDelete(nullptr);
+    vTaskDeleteWithCaps(nullptr);
     return;
   }
   ESP_LOGI(kTag, "N32 USB data ready: tcp://192.168.4.1:%u", Config::kUsbDataTcpPort);

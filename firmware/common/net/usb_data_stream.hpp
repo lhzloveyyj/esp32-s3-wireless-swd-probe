@@ -4,7 +4,7 @@
 namespace XrDap
 {
 
-/// N32 USB CDC -> TCP 3335 原始数据流。
+/// N32 USB CDC 原始数据流（3335）和双向 OTA 中继（3336）。
 class UsbDataStream
 {
  public:
