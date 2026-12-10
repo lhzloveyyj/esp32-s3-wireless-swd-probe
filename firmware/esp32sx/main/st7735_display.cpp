@@ -161,7 +161,7 @@ bool St7735Display::Init()
   const uint8_t pwctr4[] = {0x8A, 0x2A};
   const uint8_t pwctr5[] = {0x8A, 0xEE};
   const uint8_t vmctr1[] = {0x0E};
-  const uint8_t madctl[] = {0xA8};
+  const uint8_t madctl[] = {0x68};
   const uint8_t colmod[] = {0x05};
   const uint8_t gamma_p[] = {0x02, 0x1C, 0x07, 0x12, 0x37, 0x32,
                              0x29, 0x2D, 0x29, 0x25, 0x2B, 0x39,
