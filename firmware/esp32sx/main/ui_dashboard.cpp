@@ -10,6 +10,7 @@
 #include "freertos/idf_additions.h"
 #include "freertos/task.h"
 #include "lvgl.h"
+#include "n32_update_status.hpp"
 #include "st7735_display.hpp"
 #include "wifi_sta.hpp"
 
@@ -54,6 +55,10 @@ constexpr uint32_t kPagePeriodMs = 3500;
 constexpr uint32_t kDataPeriodMs = 1000;
 constexpr uint32_t kAnimationPeriodMs = 160;
 constexpr uint32_t kHandlerMaxSleepMs = 5;
+constexpr uint8_t kAutoPageCount = 4;
+constexpr uint8_t kUpdatePage = 4;
+constexpr uint32_t kUpdateTimerPeriodMs = 100;
+constexpr uint32_t kUpdateResultHoldMs = 2500;
 constexpr uint32_t kBackground = 0x080D18;
 constexpr uint32_t kPanel = 0x142033;
 constexpr uint32_t kWhite = 0xF3F6FC;
@@ -61,6 +66,7 @@ constexpr uint32_t kMuted = 0x8EA2BF;
 constexpr uint32_t kGreen = 0x3DDC84;
 constexpr uint32_t kBlue = 0x2F81F7;
 constexpr uint32_t kOrange = 0xF5A524;
+constexpr uint32_t kRed = 0xF05A67;
 
 uint32_t TickMs()
 {
@@ -77,6 +83,42 @@ const char* WifiText()
       return "STARTING";
     default:
       return "OFF";
+  }
+}
+
+const char* UpdateModeText(UpdateMode mode)
+{
+  switch (mode)
+  {
+    case UpdateMode::kSwd:
+      return "SWD FLASH";
+    case UpdateMode::kUsbOta:
+      return "USB OTA";
+    default:
+      return "N32 UPDATE";
+  }
+}
+
+const char* UpdatePhaseText(UpdatePhase phase)
+{
+  switch (phase)
+  {
+    case UpdatePhase::kPreparing:
+      return "PREPARING";
+    case UpdatePhase::kErasing:
+      return "ERASING";
+    case UpdatePhase::kProgramming:
+      return "PROGRAMMING";
+    case UpdatePhase::kVerifying:
+      return "VERIFYING";
+    case UpdatePhase::kRebooting:
+      return "REBOOTING";
+    case UpdatePhase::kComplete:
+      return "COMPLETE";
+    case UpdatePhase::kFailed:
+      return "FAILED";
+    default:
+      return "WAITING";
   }
 }
 }  // namespace
@@ -216,17 +258,35 @@ void UiDashboard::BuildUi()
   lv_obj_t* uptime = AddCard(pages_[3], 4, 51, 152, 25);
   AddLabel(uptime, 5, 2, "UPTIME", kMuted);
   uptime_label_ = AddLabel(uptime, 5, 12, "--", kWhite, &lv_font_montserrat_12);
+
+  pages_[kUpdatePage] = CreatePage("N32 UPDATE", kOrange, "LIVE");
+  update_mode_label_ =
+      AddLabel(pages_[kUpdatePage], 5, 21, "N32 UPDATE", kMuted);
+  update_percent_label_ =
+      AddLabel(pages_[kUpdatePage], 116, 18, "0%", kWhite, &lv_font_montserrat_14);
+  update_bar_ = lv_bar_create(pages_[kUpdatePage]);
+  lv_obj_set_pos(update_bar_, 5, 39);
+  lv_obj_set_size(update_bar_, 150, 13);
+  lv_bar_set_range(update_bar_, 0, 100);
+  lv_bar_set_value(update_bar_, 0, LV_ANIM_OFF);
+  lv_obj_set_style_bg_color(update_bar_, lv_color_hex(0x2A3547), 0);
+  lv_obj_set_style_bg_color(update_bar_, lv_color_hex(kOrange), LV_PART_INDICATOR);
+  lv_obj_set_style_radius(update_bar_, 6, 0);
+  lv_obj_set_style_radius(update_bar_, 6, LV_PART_INDICATOR);
+  update_phase_label_ =
+      AddLabel(pages_[kUpdatePage], 5, 56, "WAITING", kWhite,
+               &lv_font_montserrat_12);
+  update_bytes_label_ =
+      AddLabel(pages_[kUpdatePage], 5, 68, "--", kMuted);
 }
 
-void UiDashboard::OnPageTimer(lv_timer_t* timer)
+void UiDashboard::ShowPage(uint8_t index)
 {
-  auto* self = static_cast<UiDashboard*>(lv_timer_get_user_data(timer));
   lv_obj_t* previous_page = lv_screen_active();
-  self->page_ = static_cast<uint8_t>((self->page_ + 1U) % 4U);
-  lv_screen_load_anim(self->pages_[self->page_], LV_SCR_LOAD_ANIM_MOVE_LEFT,
-                      kAnimationPeriodMs, 0, false);
+  lv_screen_load_anim(pages_[index], LV_SCR_LOAD_ANIM_MOVE_LEFT, kAnimationPeriodMs, 0,
+                      false);
 
-  if (lv_anim_t* next_anim = lv_anim_get(self->pages_[self->page_], nullptr))
+  if (lv_anim_t* next_anim = lv_anim_get(pages_[index], nullptr))
   {
     lv_anim_set_path_cb(next_anim, lv_anim_path_ease_in_out);
   }
@@ -236,10 +296,23 @@ void UiDashboard::OnPageTimer(lv_timer_t* timer)
   }
 }
 
+void UiDashboard::OnPageTimer(lv_timer_t* timer)
+{
+  auto* self = static_cast<UiDashboard*>(lv_timer_get_user_data(timer));
+  self->page_ = static_cast<uint8_t>((self->page_ + 1U) % kAutoPageCount);
+  self->ShowPage(self->page_);
+}
+
 void UiDashboard::OnDataTimer(lv_timer_t* timer)
 {
   auto* self = static_cast<UiDashboard*>(lv_timer_get_user_data(timer));
   self->UpdateData();
+}
+
+void UiDashboard::OnUpdateTimer(lv_timer_t* timer)
+{
+  auto* self = static_cast<UiDashboard*>(lv_timer_get_user_data(timer));
+  self->UpdateFirmwarePage();
 }
 
 void UiDashboard::UpdateData()
@@ -262,6 +335,82 @@ void UiDashboard::UpdateData()
   const unsigned seconds = static_cast<unsigned>(esp_timer_get_time() / 1000000);
   std::snprintf(text, sizeof(text), "%u s", seconds);
   lv_label_set_text(uptime_label_, text);
+}
+
+void UiDashboard::UpdateFirmwarePage()
+{
+  const N32UpdateSnapshot status = N32UpdateStatus::Get();
+  if (!status.has_status)
+  {
+    return;
+  }
+
+  const uint32_t now = TickMs();
+  if (status.generation != update_generation_)
+  {
+    update_generation_ = status.generation;
+    update_page_visible_ = true;
+    update_release_ms_ = 0;
+    lv_timer_pause(page_timer_);
+    if (lv_screen_active() != pages_[kUpdatePage])
+    {
+      ShowPage(kUpdatePage);
+    }
+  }
+
+  if (!update_page_visible_)
+  {
+    return;
+  }
+
+  char text[48];
+  lv_label_set_text(update_mode_label_, UpdateModeText(status.mode));
+  lv_label_set_text(update_phase_label_, UpdatePhaseText(status.phase));
+  std::snprintf(text, sizeof(text), "%u%%", status.percent);
+  lv_label_set_text(update_percent_label_, text);
+  lv_bar_set_value(update_bar_, status.percent, LV_ANIM_OFF);
+
+  if (status.total != 0U)
+  {
+    std::snprintf(text, sizeof(text), "%.1f / %.1f KiB", status.done / 1024.0,
+                  status.total / 1024.0);
+  }
+  else
+  {
+    std::snprintf(text, sizeof(text), "%u B", static_cast<unsigned>(status.done));
+  }
+  lv_label_set_text(update_bytes_label_, text);
+
+  const uint32_t color =
+      status.phase == UpdatePhase::kFailed ? kRed
+      : status.phase == UpdatePhase::kComplete ? kGreen
+                                               : kOrange;
+  if (color != update_bar_color_)
+  {
+    update_bar_color_ = color;
+    lv_obj_set_style_bg_color(update_bar_, lv_color_hex(color), LV_PART_INDICATOR);
+  }
+
+  if (!status.active)
+  {
+    if (update_release_ms_ == 0U)
+    {
+      update_release_ms_ = now + kUpdateResultHoldMs;
+    }
+    else if (static_cast<int32_t>(now - update_release_ms_) >= 0)
+    {
+      update_page_visible_ = false;
+      update_release_ms_ = 0U;
+      page_ = 0U;
+      ShowPage(page_);
+      lv_timer_reset(page_timer_);
+      lv_timer_resume(page_timer_);
+    }
+  }
+  else
+  {
+    update_release_ms_ = 0U;
+  }
 }
 
 void UiDashboard::Run()
@@ -298,6 +447,8 @@ void UiDashboard::Run()
   lv_screen_load(pages_[0]);
   page_timer_ = lv_timer_create(&UiDashboard::OnPageTimer, kPagePeriodMs, this);
   data_timer_ = lv_timer_create(&UiDashboard::OnDataTimer, kDataPeriodMs, this);
+  update_timer_ =
+      lv_timer_create(&UiDashboard::OnUpdateTimer, kUpdateTimerPeriodMs, this);
   ESP_LOGI(kTag, "LVGL dashboard ready");
 
   for (;;)

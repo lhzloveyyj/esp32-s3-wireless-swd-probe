@@ -38,6 +38,7 @@
 #include "heap_report.hpp"
 #include "hold_button.hpp"
 #include "libxr.hpp"
+#include "n32_update_status.hpp"
 #include "network_console.hpp"
 #include "probe_app.hpp"
 #include "probe_info.hpp"
@@ -323,6 +324,7 @@ extern "C" void app_main(void)
   }
 
   (void)StartNetwork(probe, {Config::kChipName, Config::kSwdCore, &net_client});
+  (void)N32UpdateStatus::Start(Config::kSwdCore);
   if constexpr (Config::kWirelessUartBridge)
   {
     static WirelessUartTcpBridge wireless_uart;

@@ -18,6 +18,7 @@ set(XRDAP_COMMON_SRCS
     "${XRDAP_COMMON_DIR}/net/wifi_command.cpp"
     "${XRDAP_COMMON_DIR}/net/wifi_sta.cpp"
     "${XRDAP_COMMON_DIR}/probe/heap_report.cpp"
+    "${XRDAP_COMMON_DIR}/probe/n32_update_status.cpp"
     "${XRDAP_COMMON_DIR}/probe/probe_info.cpp"
     "${XRDAP_COMMON_DIR}/probe/restart.cpp"
     "${XRDAP_COMMON_DIR}/probe/tick_timer.cpp"
