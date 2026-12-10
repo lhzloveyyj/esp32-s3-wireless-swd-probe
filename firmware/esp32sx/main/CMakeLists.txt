@@ -3,7 +3,7 @@ idf_component_register(SRCS "main.cpp" "hold_button.cpp" "status_led.cpp" "statu
                        "../../common/net/network_console.cpp"
                        "../../common/net/usb_data_stream.cpp"
                        "../../common/net/wireless_uart_bridge.cpp" ${XRDAP_COMMON_SRCS}
-                       "st7789_display.cpp"
+                       "st7735_display.cpp"
                        INCLUDE_DIRS "." ${XRDAP_COMMON_INCLUDES}
                        REQUIRES ${XRDAP_COMMON_REQUIRES} esp_lcd esp_driver_spi
                        LDFRAGMENTS "../../common/linker.lf")

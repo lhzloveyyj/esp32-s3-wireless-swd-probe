@@ -12,8 +12,8 @@
 namespace XrDap
 {
 
-/// 240x240 ST7789，SPI2，5 线无 CS。
-class St7789Display
+/// 80x160 ST7735S，SPI2，CS=GPIO21。
+class St7735Display
 {
  public:
   bool Start(int core);
@@ -30,6 +30,9 @@ class St7789Display
   void Run();
   bool Init();
   void Release();
+  bool ResetPanel();
+  bool Command(uint8_t cmd, const uint8_t* data = nullptr, size_t len = 0);
+  bool SetWindow(int x_start, int y_start, int x_end, int y_end);
 
   int core_ = 0;
   bool started_ = false;
@@ -37,8 +40,7 @@ class St7789Display
   SemaphoreHandle_t io_mutex_ = nullptr;
   SemaphoreHandle_t flush_done_ = nullptr;
   esp_lcd_panel_io_handle_t io_ = nullptr;
-  esp_lcd_panel_handle_t panel_ = nullptr;
-  alignas(64) uint16_t strip_buffer_[240 * 4] = {};
+  alignas(64) uint16_t strip_buffer_[80 * 4] = {};
 };
 
 }  // namespace XrDap

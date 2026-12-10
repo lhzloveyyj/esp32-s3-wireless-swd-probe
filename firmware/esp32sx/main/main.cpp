@@ -43,7 +43,7 @@
 #include "probe_info.hpp"
 #include "restart.hpp"
 #include "status_panel.hpp"
-#include "st7789_display.hpp"
+#include "st7735_display.hpp"
 #include "swd_engine.hpp"
 #include "uart_console.hpp"
 #include "usb_data_stream.hpp"
@@ -331,7 +331,7 @@ extern "C" void app_main(void)
   (void)network_console.Start(0);
   static UsbDataStream usb_data;
   (void)usb_data.Start(0);
-  static St7789Display lcd;
+  static St7735Display lcd;
   (void)lcd.Start(0);
   ESP_LOGI("xrdap",
            "heap: internal free=%u minimum=%u, PSRAM free=%u",
