@@ -184,7 +184,9 @@ bool St7735Display::Init()
   ok = ok && Command(0xC3, pwctr4, sizeof(pwctr4));
   ok = ok && Command(0xC4, pwctr5, sizeof(pwctr5));
   ok = ok && Command(0xC5, vmctr1, sizeof(vmctr1));
-  ok = ok && Command(0x20);
+  // 该 ST7735S 面板的硬件反色状态与命令语义相反：发送 INVON 后屏幕才显示
+  // LVGL 的真实颜色。发送 INVOFF 会让深色背景变白，全部主题色呈反色。
+  ok = ok && Command(0x21);
   ok = ok && Command(0x36, madctl, sizeof(madctl));
   ok = ok && Command(0x3A, colmod, sizeof(colmod));
   ok = ok && Command(0xE0, gamma_p, sizeof(gamma_p));

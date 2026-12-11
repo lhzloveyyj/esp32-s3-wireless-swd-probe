@@ -28,8 +28,10 @@ class UiDashboard
   void Run();
   void BuildUi();
   void ShowPage(uint8_t index);
-  lv_obj_t* CreatePage(const char* title, uint32_t color, const char* page_number);
-  lv_obj_t* AddCard(lv_obj_t* parent, int x, int y, int width, int height);
+  lv_obj_t* CreatePage(const char* title, uint32_t color, const char* page_number,
+                       uint32_t header_text_color);
+  lv_obj_t* AddCard(lv_obj_t* parent, int x, int y, int width, int height,
+                    uint32_t fill, uint32_t border);
   lv_obj_t* AddLabel(lv_obj_t* parent, int x, int y, const char* text, uint32_t color,
                      const lv_font_t* font = nullptr);
   void UpdateData();
