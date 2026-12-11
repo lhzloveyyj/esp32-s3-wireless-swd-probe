@@ -423,9 +423,9 @@ void UiDashboard::BuildUi()
   lv_obj_set_style_radius(update_bar_, 5, 0);
   lv_obj_set_style_radius(update_bar_, 5, LV_PART_INDICATOR);
   update_phase_label_ =
-      AddLabel(progress, 5, 40, "WAITING", kInk, &lv_font_montserrat_10);
-  update_bytes_label_ = AddLabel(progress, 0, 42, "--", kDim);
-  AlignLabelRight(update_bytes_label_, 100, 5, 41);
+      AddLabel(progress, 5, 41, "WAITING", kInk, &lv_font_montserrat_8);
+  update_bytes_label_ = AddLabel(progress, 0, 41, "--", kDim);
+  AlignLabelRight(update_bytes_label_, 72, 5, 41);
 }
 
 void UiDashboard::ShowPage(uint8_t index)
