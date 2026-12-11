@@ -28,10 +28,9 @@ class UiDashboard
   void Run();
   void BuildUi();
   void ShowPage(uint8_t index);
-  lv_obj_t* CreatePage(const char* title, uint32_t color, const char* page_number,
-                       uint32_t header_text_color);
+  lv_obj_t* CreatePage(const char* title, uint8_t page_index);
   lv_obj_t* AddCard(lv_obj_t* parent, int x, int y, int width, int height,
-                    uint32_t fill, uint32_t border);
+                    bool primary = false);
   lv_obj_t* AddLabel(lv_obj_t* parent, int x, int y, const char* text, uint32_t color,
                      const lv_font_t* font = nullptr);
   void UpdateData();
@@ -47,10 +46,9 @@ class UiDashboard
   lv_obj_t* pages_[5] = {};
   lv_obj_t* heap_label_ = nullptr;
   lv_obj_t* psram_label_ = nullptr;
-  lv_obj_t* uptime_label_ = nullptr;
+  lv_obj_t* flash_label_ = nullptr;
   lv_obj_t* wifi_label_ = nullptr;
   lv_obj_t* battery_label_ = nullptr;
-  lv_obj_t* battery_bar_ = nullptr;
   lv_obj_t* update_mode_label_ = nullptr;
   lv_obj_t* update_percent_label_ = nullptr;
   lv_obj_t* update_phase_label_ = nullptr;

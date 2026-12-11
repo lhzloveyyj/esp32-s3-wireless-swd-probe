@@ -66,29 +66,124 @@ constexpr uint8_t kUpdatePage = 4;
 constexpr uint32_t kUpdateTimerPeriodMs = 100;
 constexpr uint32_t kUpdateResultHoldMs = 2000;
 constexpr uint32_t kBootAnimationMs = 2200;
-constexpr uint32_t kBackground = 0x080D18;
-constexpr uint32_t kPageBackground = 0xFFFFFF;
-constexpr uint32_t kWhite = 0xFFFFFF;
-constexpr uint32_t kText = 0x182230;
-constexpr uint32_t kMuted = 0x667085;
-constexpr uint32_t kGreen = 0x20B26B;
-constexpr uint32_t kLightGreen = 0x7CE8A3;
-constexpr uint32_t kBlue = 0x2F81F7;
-constexpr uint32_t kOrange = 0xF5A524;
-constexpr uint32_t kOrangeText = 0xE79516;
-constexpr uint32_t kPink = 0xF06FA8;
-constexpr uint32_t kPinkText = 0xD93B80;
-constexpr uint32_t kDarkGreen = 0x153F27;
+constexpr uint32_t kBackground = 0x151E18;
+constexpr uint32_t kHeader = 0x0E1610;
+constexpr uint32_t kInk = 0xEFF4EB;
+constexpr uint32_t kDim = 0xAAB7A7;
+constexpr uint32_t kAccent = 0xD4F36C;
+constexpr uint32_t kSurface = 0x202922;
+constexpr uint32_t kEdge = 0x374437;
+constexpr uint32_t kHairline = 0x304030;
+constexpr uint32_t kIndicatorDim = 0x4C5C4B;
+constexpr uint32_t kPrimarySurface = 0x2A361F;
+constexpr uint32_t kPrimaryEdge = 0x607746;
+constexpr uint32_t kPrimaryInk = 0xDBEAAE;
 constexpr uint32_t kRed = 0xE5485B;
-constexpr uint32_t kBlueCard = 0xEDF4FF;
-constexpr uint32_t kBlueBorder = 0xD4E5FF;
-constexpr uint32_t kOrangeCard = 0xFFF5E3;
-constexpr uint32_t kOrangeBorder = 0xFBE0B2;
-constexpr uint32_t kPinkCard = 0xFFF0F6;
-constexpr uint32_t kPinkBorder = 0xF8CFE0;
-constexpr uint32_t kGreenCard = 0xF0FBF4;
-constexpr uint32_t kGreenBorder = 0xD4F2DF;
-constexpr uint32_t kBarTrack = 0xD9E5F3;
+constexpr uint32_t kPhysicalFlashBytes = 16U * 1024U * 1024U;
+constexpr uint32_t kPartitionsEnd = 0x217000U;
+
+void AddRectangle(lv_obj_t* parent, int x, int y, int width, int height,
+                  uint32_t color, int radius = 0)
+{
+  lv_obj_t* object = lv_obj_create(parent);
+  lv_obj_set_pos(object, x, y);
+  lv_obj_set_size(object, width, height);
+  lv_obj_set_style_bg_color(object, lv_color_hex(color), 0);
+  lv_obj_set_style_bg_opa(object, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_width(object, 0, 0);
+  lv_obj_set_style_radius(object, radius, 0);
+  lv_obj_set_style_pad_all(object, 0, 0);
+  lv_obj_set_scrollbar_mode(object, LV_SCROLLBAR_MODE_OFF);
+}
+
+void AlignLabelRight(lv_obj_t* label, int width, int right, int y)
+{
+  lv_obj_set_width(label, width);
+  lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_RIGHT, 0);
+  lv_obj_align(label, LV_ALIGN_TOP_RIGHT, -right, y);
+}
+
+void AddNetworkRow(lv_obj_t* page, int y, const char* key, const char* value)
+{
+  AddRectangle(page, 7, y, 146, 1, kHairline);
+  lv_obj_t* key_label =
+      lv_label_create(page);
+  lv_label_set_text(key_label, key);
+  lv_obj_set_pos(key_label, 8, y + 2);
+  lv_obj_set_style_text_color(key_label, lv_color_hex(kDim), 0);
+  lv_obj_set_style_text_font(key_label, &lv_font_montserrat_8, 0);
+
+  lv_obj_t* value_label = lv_label_create(page);
+  lv_label_set_text(value_label, value);
+  lv_obj_set_style_text_color(value_label, lv_color_hex(kInk), 0);
+  lv_obj_set_style_text_font(value_label, &lv_font_montserrat_8, 0);
+  AlignLabelRight(value_label, 112, 8, y + 1);
+}
+
+void AddWifiIcon(lv_obj_t* page, int x, int y)
+{
+  static const lv_point_precise_t outer[] = {
+      {0, 4}, {3, 1}, {7, 0}, {11, 1}, {14, 4},
+  };
+  static const lv_point_precise_t middle[] = {
+      {3, 6}, {5, 4}, {7, 3}, {9, 4}, {11, 6},
+  };
+  const lv_point_precise_t* arcs[] = {outer, middle};
+  for (int i = 0; i < 2; ++i)
+  {
+    lv_obj_t* line = lv_line_create(page);
+    lv_line_set_points(line, arcs[i], 5);
+    lv_obj_set_pos(line, x + (i == 0 ? 0 : 3), y + (i == 0 ? 0 : 3));
+    lv_obj_set_style_line_color(line, lv_color_hex(kAccent), 0);
+    lv_obj_set_style_line_width(line, 1, 0);
+    lv_obj_set_style_line_rounded(line, true, 0);
+  }
+  AddRectangle(page, x + 6, y + 9, 2, 2, kAccent, 1);
+}
+
+void AddFlashIcon(lv_obj_t* parent)
+{
+  lv_obj_t* flash = lv_obj_create(parent);
+  lv_obj_set_pos(flash, 5, 6);
+  lv_obj_set_size(flash, 9, 9);
+  lv_obj_set_style_bg_opa(flash, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_color(flash, lv_color_hex(kDim), 0);
+  lv_obj_set_style_border_width(flash, 1, 0);
+  lv_obj_set_style_radius(flash, 1, 0);
+  lv_obj_set_style_pad_all(flash, 0, 0);
+  AddRectangle(flash, 2, 2, 4, 1, kDim);
+  AddRectangle(flash, 2, 6, 4, 1, kDim);
+}
+
+void AddChipIcon(lv_obj_t* parent)
+{
+  lv_obj_t* badge = lv_obj_create(parent);
+  lv_obj_set_pos(badge, 127, 20);
+  lv_obj_set_size(badge, 26, 23);
+  lv_obj_set_style_bg_color(badge, lv_color_hex(kPrimarySurface), 0);
+  lv_obj_set_style_bg_opa(badge, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_color(badge, lv_color_hex(kPrimaryEdge), 0);
+  lv_obj_set_style_border_width(badge, 1, 0);
+  lv_obj_set_style_radius(badge, 3, 0);
+  lv_obj_set_style_pad_all(badge, 0, 0);
+  lv_obj_set_scrollbar_mode(badge, LV_SCROLLBAR_MODE_OFF);
+
+  lv_obj_t* die = lv_obj_create(badge);
+  lv_obj_set_pos(die, 8, 6);
+  lv_obj_set_size(die, 10, 10);
+  lv_obj_set_style_bg_opa(die, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_color(die, lv_color_hex(kAccent), 0);
+  lv_obj_set_style_border_width(die, 1, 0);
+  lv_obj_set_style_radius(die, 1, 0);
+  lv_obj_set_style_pad_all(die, 0, 0);
+  AddRectangle(die, 2, 2, 6, 1, kAccent);
+  AddRectangle(die, 2, 4, 6, 1, kAccent);
+  AddRectangle(die, 2, 6, 6, 1, kAccent);
+  AddRectangle(badge, 5, 8, 3, 1, kAccent);
+  AddRectangle(badge, 18, 8, 3, 1, kAccent);
+  AddRectangle(badge, 5, 13, 3, 1, kAccent);
+  AddRectangle(badge, 18, 13, 3, 1, kAccent);
+}
 
 uint32_t TickMs()
 {
@@ -166,17 +261,15 @@ lv_obj_t* UiDashboard::AddLabel(lv_obj_t* parent, int x, int y, const char* text
   lv_label_set_text(label, text);
   lv_obj_set_pos(label, x, y);
   lv_obj_set_style_text_color(label, lv_color_hex(color), 0);
-  lv_obj_set_style_text_font(label, font != nullptr ? font : &lv_font_montserrat_10, 0);
+  lv_obj_set_style_text_font(label, font != nullptr ? font : &lv_font_montserrat_8, 0);
   return label;
 }
 
-lv_obj_t* UiDashboard::CreatePage(const char* title, uint32_t color,
-                                  const char* page_number,
-                                  uint32_t header_text_color)
+lv_obj_t* UiDashboard::CreatePage(const char* title, uint8_t page_index)
 {
   lv_obj_t* page = lv_obj_create(nullptr);
   lv_obj_set_size(page, 160, 80);
-  lv_obj_set_style_bg_color(page, lv_color_hex(kPageBackground), 0);
+  lv_obj_set_style_bg_color(page, lv_color_hex(kBackground), 0);
   lv_obj_set_style_bg_opa(page, LV_OPA_COVER, 0);
   lv_obj_set_style_border_width(page, 0, 0);
   lv_obj_set_style_pad_all(page, 0, 0);
@@ -184,29 +277,48 @@ lv_obj_t* UiDashboard::CreatePage(const char* title, uint32_t color,
 
   lv_obj_t* header = lv_obj_create(page);
   lv_obj_set_pos(header, 0, 0);
-  lv_obj_set_size(header, 160, 18);
-  lv_obj_set_style_bg_color(header, lv_color_hex(color), 0);
+  lv_obj_set_size(header, 160, 16);
+  lv_obj_set_style_bg_color(header, lv_color_hex(kHeader), 0);
   lv_obj_set_style_bg_opa(header, LV_OPA_COVER, 0);
-  lv_obj_set_style_border_width(header, 0, 0);
+  lv_obj_set_style_border_color(header, lv_color_hex(kHairline), 0);
+  lv_obj_set_style_border_width(header, 1, 0);
+  lv_obj_set_style_border_side(header, LV_BORDER_SIDE_BOTTOM, 0);
   lv_obj_set_style_radius(header, 0, 0);
   lv_obj_set_style_pad_all(header, 0, 0);
-  AddLabel(header, 4, 2, title, header_text_color, &lv_font_montserrat_12);
+  lv_obj_set_scrollbar_mode(header, LV_SCROLLBAR_MODE_OFF);
+  AddLabel(header, 8, 3, title, kInk, &lv_font_montserrat_8);
 
-  AddLabel(page, 142, 4, page_number, header_text_color, &lv_font_montserrat_10);
+  if (page_index < kAutoPageCount)
+  {
+    int x = 126;
+    for (uint8_t index = 0; index < kAutoPageCount; ++index)
+    {
+      const int width = index == page_index ? 8 : 4;
+      AddRectangle(header, x, 7, width, 2,
+                   index == page_index ? kAccent : kIndicatorDim, 1);
+      x += width + 2;
+    }
+  }
+  else
+  {
+    lv_obj_t* live = AddLabel(header, 136, 3, "LIVE", kAccent,
+                              &lv_font_montserrat_8);
+    AlignLabelRight(live, 18, 6, 3);
+  }
   return page;
 }
 
 lv_obj_t* UiDashboard::AddCard(lv_obj_t* parent, int x, int y, int width, int height,
-                               uint32_t fill, uint32_t border)
+                               bool primary)
 {
   lv_obj_t* card = lv_obj_create(parent);
   lv_obj_set_pos(card, x, y);
   lv_obj_set_size(card, width, height);
-  lv_obj_set_style_bg_color(card, lv_color_hex(fill), 0);
+  lv_obj_set_style_bg_color(card, lv_color_hex(primary ? kPrimarySurface : kSurface), 0);
   lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
-  lv_obj_set_style_border_color(card, lv_color_hex(border), 0);
+  lv_obj_set_style_border_color(card, lv_color_hex(primary ? kPrimaryEdge : kEdge), 0);
   lv_obj_set_style_border_width(card, 1, 0);
-  lv_obj_set_style_radius(card, 6, 0);
+  lv_obj_set_style_radius(card, 3, 0);
   lv_obj_set_style_pad_all(card, 0, 0);
   lv_obj_set_scrollbar_mode(card, LV_SCROLLBAR_MODE_OFF);
   return card;
@@ -236,91 +348,84 @@ void UiDashboard::BuildUi()
   lv_obj_set_size(boot_gif_, 160, 80);
   lv_obj_set_pos(boot_gif_, 0, 0);
 
-  pages_[0] = CreatePage("DEVICE", kBlue, "1/4", kWhite);
-  lv_obj_t* board = AddCard(pages_[0], 4, 22, 74, 25, kBlueCard, kBlueBorder);
-  AddLabel(board, 5, 2, "BOARD", kMuted);
-  AddLabel(board, 5, 12, "HZ-DAP", kText, &lv_font_montserrat_12);
-  lv_obj_t* link = AddCard(pages_[0], 82, 22, 74, 25, kBlueCard, kBlueBorder);
-  AddLabel(link, 5, 2, "CLIENTS", kMuted);
-  wifi_label_ = AddLabel(link, 5, 12, "0", kBlue, &lv_font_montserrat_12);
-  lv_obj_t* battery =
-      AddCard(pages_[0], 4, 51, 152, 25, kBlueCard, kBlueBorder);
-  AddLabel(battery, 5, 2, "BATTERY", kMuted);
-  battery_label_ = AddLabel(battery, 122, 2, "--%", kOrangeText,
-                            &lv_font_montserrat_12);
-  battery_bar_ = lv_bar_create(battery);
-  lv_obj_set_pos(battery_bar_, 5, 17);
-  lv_obj_set_size(battery_bar_, 142, 5);
-  lv_bar_set_range(battery_bar_, 0, 100);
-  lv_bar_set_value(battery_bar_, 0, LV_ANIM_OFF);
-  lv_obj_set_style_bg_color(battery_bar_, lv_color_hex(kBarTrack), 0);
-  lv_obj_set_style_bg_color(battery_bar_, lv_color_hex(kGreen), LV_PART_INDICATOR);
-  lv_obj_set_style_radius(battery_bar_, 3, 0);
-  lv_obj_set_style_radius(battery_bar_, 3, LV_PART_INDICATOR);
+  pages_[0] = CreatePage("DEVICE", 0);
+  AddLabel(pages_[0], 7, 20, "BOARD", kDim);
+  AddLabel(pages_[0], 7, 26, "HZ-DAP", kInk, &lv_font_montserrat_18);
+  AddChipIcon(pages_[0]);
 
-  pages_[1] = CreatePage("NETWORK", kOrange, "2/4", kWhite);
-  lv_obj_t* hotspot =
-      AddCard(pages_[1], 4, 22, 74, 54, kOrangeCard, kOrangeBorder);
-  AddLabel(hotspot, 5, 2, "HOTSPOT", kMuted);
-  AddLabel(hotspot, 5, 13, "HZ-DAP", kText);
-  AddLabel(hotspot, 5, 29, "PASSWORD", kMuted);
-  AddLabel(hotspot, 5, 40, "12345678", kText, &lv_font_montserrat_12);
-  lv_obj_t* address =
-      AddCard(pages_[1], 82, 22, 74, 25, kOrangeCard, kOrangeBorder);
-  AddLabel(address, 5, 2, "IP ADDRESS", kMuted);
-  AddLabel(address, 5, 12, "192.168.4.1", kBlue);
-  lv_obj_t* web =
-      AddCard(pages_[1], 82, 51, 74, 25, kOrangeCard, kOrangeBorder);
-  AddLabel(web, 5, 2, "TERMINAL", kMuted);
-  AddLabel(web, 5, 12, "TCP 3334", kText, &lv_font_montserrat_12);
+  lv_obj_t* clients = AddCard(pages_[0], 7, 51, 71, 27);
+  AddLabel(clients, 5, 3, "CLIENTS", kDim);
+  wifi_label_ = AddLabel(clients, 5, 12, "0", kAccent, &lv_font_montserrat_14);
+  lv_obj_t* battery = AddCard(pages_[0], 82, 51, 71, 27);
+  AddLabel(battery, 5, 3, "BATTERY", kDim);
+  battery_label_ =
+      AddLabel(battery, 5, 12, "--%", kInk, &lv_font_montserrat_14);
 
-  pages_[2] = CreatePage("INTERFACES", kPink, "3/4", kWhite);
-  lv_obj_t* uart = AddCard(pages_[2], 4, 22, 74, 25, kPinkCard, kPinkBorder);
-  AddLabel(uart, 5, 2, "UART", kMuted);
-  AddLabel(uart, 5, 12, "TCP 23", kText, &lv_font_montserrat_12);
-  lv_obj_t* dap = AddCard(pages_[2], 82, 22, 74, 25, kPinkCard, kPinkBorder);
-  AddLabel(dap, 5, 2, "SWD / DAP", kMuted);
-  AddLabel(dap, 5, 12, "TCP 3241", kPinkText, &lv_font_montserrat_12);
-  lv_obj_t* usb = AddCard(pages_[2], 4, 51, 74, 25, kPinkCard, kPinkBorder);
-  AddLabel(usb, 5, 2, "USB DATA", kMuted);
-  AddLabel(usb, 5, 12, "TCP 3335", kText, &lv_font_montserrat_12);
-  lv_obj_t* ota = AddCard(pages_[2], 82, 51, 74, 25, kPinkCard, kPinkBorder);
-  AddLabel(ota, 5, 2, "USB OTA", kMuted);
-  AddLabel(ota, 5, 12, "TCP 3336", kPinkText, &lv_font_montserrat_12);
+  pages_[1] = CreatePage("NETWORK", 1);
+  AddLabel(pages_[1], 8, 20, "IP ADDRESS", kDim);
+  AddLabel(pages_[1], 8, 27, "192.168.4.1", kAccent, &lv_font_montserrat_16);
+  AddWifiIcon(pages_[1], 138, 24);
+  AddNetworkRow(pages_[1], 45, "HOTSPOT", "HZ-DAP");
+  AddNetworkRow(pages_[1], 56, "PASSWORD", "12345678");
+  AddNetworkRow(pages_[1], 67, "TERMINAL", "TCP 3334");
 
-  pages_[3] = CreatePage("MEMORY", kLightGreen, "4/4", kDarkGreen);
-  lv_obj_t* internal =
-      AddCard(pages_[3], 4, 22, 74, 25, kGreenCard, kGreenBorder);
-  AddLabel(internal, 5, 2, "INTERNAL", kMuted);
-  heap_label_ = AddLabel(internal, 5, 12, "--", kText, &lv_font_montserrat_12);
-  lv_obj_t* psram =
-      AddCard(pages_[3], 82, 22, 74, 25, kGreenCard, kGreenBorder);
-  AddLabel(psram, 5, 2, "PSRAM", kMuted);
-  psram_label_ = AddLabel(psram, 5, 12, "--", kText, &lv_font_montserrat_12);
-  lv_obj_t* uptime =
-      AddCard(pages_[3], 4, 51, 152, 25, kGreenCard, kGreenBorder);
-  AddLabel(uptime, 5, 2, "UPTIME", kMuted);
-  uptime_label_ = AddLabel(uptime, 5, 12, "--", kText, &lv_font_montserrat_12);
+  pages_[2] = CreatePage("INTERFACES", 2);
+  lv_obj_t* dap = AddCard(pages_[2], 7, 20, 71, 27, true);
+  AddLabel(dap, 5, 3, "SWD / DAP", kPrimaryInk);
+  AddLabel(dap, 5, 15, "TCP", kDim);
+  AddLabel(dap, 23, 12, "3241", kAccent, &lv_font_montserrat_14);
+  lv_obj_t* uart = AddCard(pages_[2], 82, 20, 71, 27);
+  AddLabel(uart, 5, 3, "UART", kDim);
+  AddLabel(uart, 5, 15, "TCP", kDim);
+  AddLabel(uart, 23, 12, "23", kInk, &lv_font_montserrat_14);
+  lv_obj_t* usb = AddCard(pages_[2], 7, 51, 71, 27);
+  AddLabel(usb, 5, 3, "USB DATA", kDim);
+  AddLabel(usb, 5, 15, "TCP", kDim);
+  AddLabel(usb, 23, 12, "3335", kInk, &lv_font_montserrat_14);
+  lv_obj_t* ota = AddCard(pages_[2], 82, 51, 71, 27);
+  AddLabel(ota, 5, 3, "USB OTA", kDim);
+  AddLabel(ota, 5, 15, "TCP", kDim);
+  AddLabel(ota, 23, 12, "3336", kInk, &lv_font_montserrat_14);
 
-  pages_[kUpdatePage] = CreatePage("N32 UPDATE", kOrange, "LIVE", kWhite);
-  update_mode_label_ =
-      AddLabel(pages_[kUpdatePage], 5, 21, "N32 UPDATE", kMuted);
+  pages_[3] = CreatePage("MEMORY", 3);
+  lv_obj_t* internal = AddCard(pages_[3], 7, 20, 71, 34);
+  AddLabel(internal, 5, 4, "INTERNAL", kDim);
+  heap_label_ = AddLabel(internal, 5, 15, "--", kInk, &lv_font_montserrat_16);
+  AddLabel(internal, 38, 21, "KB", kDim);
+  lv_obj_t* psram = AddCard(pages_[3], 82, 20, 71, 34);
+  AddLabel(psram, 5, 4, "PSRAM", kDim);
+  psram_label_ = AddLabel(psram, 5, 15, "--", kAccent, &lv_font_montserrat_16);
+  AddLabel(psram, 42, 21, "MB", kDim);
+  lv_obj_t* flash = AddCard(pages_[3], 7, 58, 146, 20);
+  AddFlashIcon(flash);
+  AddLabel(flash, 18, 6, "FLASH", kDim);
+  char flash_text[16] = "-- MB";
+  const uint32_t flash_bytes = kPhysicalFlashBytes - kPartitionsEnd;
+  std::snprintf(flash_text, sizeof(flash_text), "%.1f MB",
+                flash_bytes / (1024.0 * 1024.0));
+  flash_label_ =
+      AddLabel(flash, 0, 3, flash_text, kInk, &lv_font_montserrat_14);
+  AlignLabelRight(flash_label_, 55, 5, 3);
+
+  pages_[kUpdatePage] = CreatePage("N32 UPDATE", kUpdatePage);
+  lv_obj_t* progress = AddCard(pages_[kUpdatePage], 7, 20, 146, 54);
+  update_mode_label_ = AddLabel(progress, 5, 5, "N32 UPDATE", kDim);
   update_percent_label_ =
-      AddLabel(pages_[kUpdatePage], 116, 18, "0%", kText, &lv_font_montserrat_14);
-  update_bar_ = lv_bar_create(pages_[kUpdatePage]);
-  lv_obj_set_pos(update_bar_, 5, 39);
-  lv_obj_set_size(update_bar_, 150, 13);
+      AddLabel(progress, 0, 3, "0%", kAccent, &lv_font_montserrat_18);
+  AlignLabelRight(update_percent_label_, 44, 5, 2);
+  update_bar_ = lv_bar_create(progress);
+  lv_obj_set_pos(update_bar_, 5, 26);
+  lv_obj_set_size(update_bar_, 136, 10);
   lv_bar_set_range(update_bar_, 0, 100);
   lv_bar_set_value(update_bar_, 0, LV_ANIM_OFF);
-  lv_obj_set_style_bg_color(update_bar_, lv_color_hex(kBarTrack), 0);
-  lv_obj_set_style_bg_color(update_bar_, lv_color_hex(kOrange), LV_PART_INDICATOR);
-  lv_obj_set_style_radius(update_bar_, 6, 0);
-  lv_obj_set_style_radius(update_bar_, 6, LV_PART_INDICATOR);
+  lv_obj_set_style_bg_color(update_bar_, lv_color_hex(0x293229), 0);
+  lv_obj_set_style_bg_color(update_bar_, lv_color_hex(kAccent), LV_PART_INDICATOR);
+  lv_obj_set_style_radius(update_bar_, 5, 0);
+  lv_obj_set_style_radius(update_bar_, 5, LV_PART_INDICATOR);
   update_phase_label_ =
-      AddLabel(pages_[kUpdatePage], 5, 56, "WAITING", kText,
-               &lv_font_montserrat_12);
-  update_bytes_label_ =
-      AddLabel(pages_[kUpdatePage], 5, 68, "--", kMuted);
+      AddLabel(progress, 5, 40, "WAITING", kInk, &lv_font_montserrat_10);
+  update_bytes_label_ = AddLabel(progress, 0, 42, "--", kDim);
+  AlignLabelRight(update_bytes_label_, 100, 5, 41);
 }
 
 void UiDashboard::ShowPage(uint8_t index)
@@ -384,17 +489,14 @@ void UiDashboard::UpdateData()
 
   const unsigned heap_free = static_cast<unsigned>(
       heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
-  std::snprintf(text, sizeof(text), "%u KB", heap_free / 1024U);
+  std::snprintf(text, sizeof(text), "%u", heap_free / 1024U);
   lv_label_set_text(heap_label_, text);
 
   const unsigned psram_free = static_cast<unsigned>(
       heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-  std::snprintf(text, sizeof(text), "%.1f MB", psram_free / (1024.0 * 1024.0));
+  std::snprintf(text, sizeof(text), "%.1f", psram_free / (1024.0 * 1024.0));
   lv_label_set_text(psram_label_, text);
 
-  const unsigned seconds = static_cast<unsigned>(esp_timer_get_time() / 1000000);
-  std::snprintf(text, sizeof(text), "%u s", seconds);
-  lv_label_set_text(uptime_label_, text);
 }
 
 void UiDashboard::UpdateFirmwarePage()
@@ -480,9 +582,7 @@ void UiDashboard::UpdateFirmwarePage()
   lv_label_set_text(update_bytes_label_, text);
 
   const uint32_t color =
-      status.phase == UpdatePhase::kFailed ? kRed
-      : status.phase == UpdatePhase::kComplete ? kGreen
-                                               : kOrange;
+      status.phase == UpdatePhase::kFailed ? kRed : kAccent;
   if (color != update_bar_color_)
   {
     update_bar_color_ = color;
