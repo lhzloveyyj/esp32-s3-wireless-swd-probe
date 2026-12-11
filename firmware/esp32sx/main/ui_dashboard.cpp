@@ -14,6 +14,11 @@
 #include "st7735_display.hpp"
 #include "wifi_sta.hpp"
 
+extern "C" const uint8_t boot_animation_gif_start[]
+    asm("_binary_boot_animation_gif_start");
+extern "C" const uint8_t boot_animation_gif_end[]
+    asm("_binary_boot_animation_gif_end");
+
 extern "C" void* lv_malloc_core(size_t size)
 {
   return heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -59,6 +64,7 @@ constexpr uint8_t kAutoPageCount = 4;
 constexpr uint8_t kUpdatePage = 4;
 constexpr uint32_t kUpdateTimerPeriodMs = 100;
 constexpr uint32_t kUpdateResultHoldMs = 2000;
+constexpr uint32_t kBootAnimationMs = 2200;
 constexpr uint32_t kBackground = 0x080D18;
 constexpr uint32_t kPanel = 0x142033;
 constexpr uint32_t kWhite = 0xF3F6FC;
@@ -202,6 +208,28 @@ lv_obj_t* UiDashboard::AddCard(lv_obj_t* parent, int x, int y, int width, int he
 
 void UiDashboard::BuildUi()
 {
+  boot_screen_ = lv_obj_create(nullptr);
+  lv_obj_set_size(boot_screen_, 160, 80);
+  lv_obj_set_style_bg_color(boot_screen_, lv_color_hex(kBackground), 0);
+  lv_obj_set_style_bg_opa(boot_screen_, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_width(boot_screen_, 0, 0);
+  lv_obj_set_style_pad_all(boot_screen_, 0, 0);
+  lv_obj_set_scrollbar_mode(boot_screen_, LV_SCROLLBAR_MODE_OFF);
+
+  static lv_image_dsc_t boot_gif_dsc = {};
+  boot_gif_dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+  boot_gif_dsc.header.cf = LV_COLOR_FORMAT_RAW;
+  boot_gif_dsc.header.w = 0;
+  boot_gif_dsc.header.h = 0;
+  boot_gif_dsc.data_size =
+      static_cast<uint32_t>(boot_animation_gif_end - boot_animation_gif_start);
+  boot_gif_dsc.data = boot_animation_gif_start;
+  boot_gif_ = lv_gif_create(boot_screen_);
+  lv_gif_set_color_format(boot_gif_, LV_COLOR_FORMAT_RGB565);
+  lv_gif_set_src(boot_gif_, &boot_gif_dsc);
+  lv_obj_set_size(boot_gif_, 160, 80);
+  lv_obj_set_pos(boot_gif_, 0, 0);
+
   pages_[0] = CreatePage("DEVICE", kBlue, "1/4");
   lv_obj_t* board = AddCard(pages_[0], 4, 22, 74, 25);
   AddLabel(board, 5, 2, "BOARD", kMuted);
@@ -315,6 +343,19 @@ void UiDashboard::OnUpdateTimer(lv_timer_t* timer)
 {
   auto* self = static_cast<UiDashboard*>(lv_timer_get_user_data(timer));
   self->UpdateFirmwarePage();
+}
+
+void UiDashboard::OnBootTimer(lv_timer_t* timer)
+{
+  auto* self = static_cast<UiDashboard*>(lv_timer_get_user_data(timer));
+  lv_gif_set_src(self->boot_gif_, nullptr);
+  lv_screen_load(self->pages_[0]);
+  lv_obj_delete_async(self->boot_screen_);
+  self->boot_screen_ = nullptr;
+  self->boot_gif_ = nullptr;
+  self->boot_timer_ = nullptr;
+  lv_timer_delete(timer);
+  lv_timer_resume(self->page_timer_);
 }
 
 void UiDashboard::UpdateData()
@@ -484,11 +525,13 @@ void UiDashboard::Run()
 
   BuildUi();
   UpdateData();
-  lv_screen_load(pages_[0]);
+  lv_screen_load(boot_screen_);
   page_timer_ = lv_timer_create(&UiDashboard::OnPageTimer, kPagePeriodMs, this);
+  lv_timer_pause(page_timer_);
   data_timer_ = lv_timer_create(&UiDashboard::OnDataTimer, kDataPeriodMs, this);
   update_timer_ =
       lv_timer_create(&UiDashboard::OnUpdateTimer, kUpdateTimerPeriodMs, this);
+  boot_timer_ = lv_timer_create(&UiDashboard::OnBootTimer, kBootAnimationMs, this);
   ESP_LOGI(kTag, "LVGL dashboard ready");
 
   for (;;)
