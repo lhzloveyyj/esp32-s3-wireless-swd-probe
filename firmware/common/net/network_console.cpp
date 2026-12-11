@@ -100,9 +100,15 @@ bool NetworkConsole::Start(int core)
     return true;
   }
   started_ = true;
-  return xTaskCreatePinnedToCoreWithCaps(
-             &NetworkConsole::TaskEntry, "net_console", kStackSize, this, kPriority, nullptr,
-             core, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS;
+  if (xTaskCreatePinnedToCoreWithCaps(
+          &NetworkConsole::TaskEntry, "net_console", kStackSize, this, kPriority, nullptr,
+          core, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS)
+  {
+    return true;
+  }
+  ESP_LOGW(kTag, "PSRAM task allocation failed, retrying in internal RAM");
+  return xTaskCreatePinnedToCore(&NetworkConsole::TaskEntry, "net_console", kStackSize,
+                                 this, kPriority, nullptr, core) == pdPASS;
 }
 
 void NetworkConsole::TaskEntry(void* arg)
@@ -347,25 +353,85 @@ bool NetworkConsole::HandleCommand(int fd, char* line)
   return true;
 }
 
-void NetworkConsole::ServeClient(int fd)
+void NetworkConsole::ServeClient(int listen_fd, int fd)
 {
   int one = 1;
   setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+  const int keep_idle = 5;
+  const int keep_interval = 2;
+  const int keep_count = 3;
+  setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &one, sizeof(one));
+  setsockopt(fd, IPPROTO_TCP, TCP_KEEPIDLE, &keep_idle, sizeof(keep_idle));
+  setsockopt(fd, IPPROTO_TCP, TCP_KEEPINTVL, &keep_interval, sizeof(keep_interval));
+  setsockopt(fd, IPPROTO_TCP, TCP_KEEPCNT, &keep_count, sizeof(keep_count));
   const timeval timeout{2, 0};
   setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
-
-  input_fd_ = fd;
-  (void)SendAll(fd,
-                "\r\nESP32-S3 无线命令行\r\n"
-                "输入 help 查看命令，输入 exit 断开。\r\n");
-  PrintPrompt(fd);
 
   char line[kLineMax + 1] = {};
   size_t line_len = 0;
   bool last_cr = false;
   uint8_t input[128];
+
+  const auto beginSession = [&]()
+  {
+    input_fd_ = fd;
+    line_len = 0;
+    last_cr = false;
+    (void)SendAll(fd,
+                  "\r\nESP32-S3 无线命令行\r\n"
+                  "输入 help 查看命令，输入 exit 断开。\r\n");
+    PrintPrompt(fd);
+  };
+  beginSession();
+
   while (true)
   {
+    fd_set read_set;
+    FD_ZERO(&read_set);
+    FD_SET(listen_fd, &read_set);
+    FD_SET(fd, &read_set);
+    timeval wait{1, 0};
+    const int ready =
+        select((listen_fd > fd ? listen_fd : fd) + 1, &read_set, nullptr, nullptr, &wait);
+    if (ready < 0)
+    {
+      if (errno == EINTR)
+      {
+        continue;
+      }
+      break;
+    }
+    if (ready == 0)
+    {
+      continue;
+    }
+
+    if (FD_ISSET(listen_fd, &read_set))
+    {
+      const int next_fd = accept(listen_fd, nullptr, nullptr);
+      if (next_fd >= 0)
+      {
+        (void)SendAll(fd, "\r\n新的控制台连接已替换当前会话。\r\n");
+        shutdown(fd, SHUT_RDWR);
+        close(fd);
+        fd = next_fd;
+        setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+        setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &one, sizeof(one));
+        setsockopt(fd, IPPROTO_TCP, TCP_KEEPIDLE, &keep_idle, sizeof(keep_idle));
+        setsockopt(fd, IPPROTO_TCP, TCP_KEEPINTVL, &keep_interval,
+                   sizeof(keep_interval));
+        setsockopt(fd, IPPROTO_TCP, TCP_KEEPCNT, &keep_count, sizeof(keep_count));
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
+        beginSession();
+        continue;
+      }
+    }
+
+    if (!FD_ISSET(fd, &read_set))
+    {
+      continue;
+    }
+
     const int received = recv(fd, input, sizeof(input), 0);
     if (received <= 0)
     {
@@ -389,6 +455,8 @@ void NetworkConsole::ServeClient(int fd)
         if (!keep_open)
         {
           input_fd_ = -1;
+          shutdown(fd, SHUT_RDWR);
+          close(fd);
           return;
         }
         PrintPrompt(fd);
@@ -409,6 +477,8 @@ void NetworkConsole::ServeClient(int fd)
     }
   }
   input_fd_ = -1;
+  shutdown(fd, SHUT_RDWR);
+  close(fd);
 }
 
 void NetworkConsole::Run()
@@ -443,9 +513,7 @@ void NetworkConsole::Run()
       vTaskDelay(pdMS_TO_TICKS(200));
       continue;
     }
-    ServeClient(fd);
-    shutdown(fd, SHUT_RDWR);
-    close(fd);
+    ServeClient(listen_fd, fd);
   }
 }
 

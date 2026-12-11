@@ -27,7 +27,7 @@ class NetworkConsole
   static void HeapWrite(void* ctx, const char* text, size_t len);
 
   void Run();
-  void ServeClient(int fd);
+  void ServeClient(int listen_fd, int fd);
   bool HandleCommand(int fd, char* line);
   void PrintHelp(int fd);
   void PrintStatus(int fd);
