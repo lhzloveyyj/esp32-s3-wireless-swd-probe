@@ -337,7 +337,7 @@ extern "C" void app_main(void)
   static St7735Display lcd;
   (void)lcd.Start(0);
   static UiDashboard ui(lcd);
-  (void)ui.Start(0);
+  (void)ui.Start(Config::kSwdCore);
   ESP_LOGI("xrdap",
            "heap: internal free=%u minimum=%u, PSRAM free=%u",
            static_cast<unsigned>(

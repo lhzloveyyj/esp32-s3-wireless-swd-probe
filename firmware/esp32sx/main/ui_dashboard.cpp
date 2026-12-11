@@ -6,6 +6,7 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/idf_additions.h"
 #include "freertos/task.h"
@@ -55,11 +56,11 @@ namespace
 {
 constexpr char kTag[] = "ui";
 constexpr uint32_t kStackSize = 16 * 1024;
-constexpr unsigned kPriority = 4;
+constexpr unsigned kPriority = 6;
 constexpr uint32_t kPagePeriodMs = 3500;
 constexpr uint32_t kDataPeriodMs = 1000;
 constexpr uint32_t kAnimationPeriodMs = 160;
-constexpr uint32_t kHandlerMaxSleepMs = 5;
+constexpr uint32_t kHandlerMaxSleepMs = 2;
 constexpr uint8_t kAutoPageCount = 4;
 constexpr uint8_t kUpdatePage = 4;
 constexpr uint32_t kUpdateTimerPeriodMs = 100;
@@ -77,19 +78,6 @@ constexpr uint32_t kRed = 0xF05A67;
 uint32_t TickMs()
 {
   return static_cast<uint32_t>(esp_timer_get_time() / 1000);
-}
-
-const char* WifiText()
-{
-  switch (WifiStaGetLink())
-  {
-    case WifiLink::UP:
-      return "AP READY";
-    case WifiLink::JOINING:
-      return "STARTING";
-    default:
-      return "OFF";
-  }
 }
 
 const char* UpdateModeText(UpdateMode mode)
@@ -233,10 +221,10 @@ void UiDashboard::BuildUi()
   pages_[0] = CreatePage("DEVICE", kBlue, "1/4");
   lv_obj_t* board = AddCard(pages_[0], 4, 22, 74, 25);
   AddLabel(board, 5, 2, "BOARD", kMuted);
-  AddLabel(board, 5, 12, "XR-DAP-S3", kWhite, &lv_font_montserrat_12);
+  AddLabel(board, 5, 12, "HZ-DAP", kWhite, &lv_font_montserrat_12);
   lv_obj_t* link = AddCard(pages_[0], 82, 22, 74, 25);
-  AddLabel(link, 5, 2, "WI-FI", kMuted);
-  wifi_label_ = AddLabel(link, 5, 12, WifiText(), kGreen, &lv_font_montserrat_12);
+  AddLabel(link, 5, 2, "CLIENTS", kMuted);
+  wifi_label_ = AddLabel(link, 5, 12, "0", kGreen, &lv_font_montserrat_12);
   lv_obj_t* battery = AddCard(pages_[0], 4, 51, 152, 25);
   AddLabel(battery, 5, 2, "BATTERY", kMuted);
   battery_label_ = AddLabel(battery, 122, 2, "--%", kOrange,
@@ -313,7 +301,7 @@ void UiDashboard::BuildUi()
 void UiDashboard::ShowPage(uint8_t index)
 {
   lv_obj_t* previous_page = lv_screen_active();
-  lv_screen_load_anim(pages_[index], LV_SCR_LOAD_ANIM_MOVE_LEFT, kAnimationPeriodMs, 0,
+  lv_screen_load_anim(pages_[index], LV_SCR_LOAD_ANIM_OVER_LEFT, kAnimationPeriodMs, 0,
                       false);
 
   if (lv_anim_t* next_anim = lv_anim_get(pages_[index], nullptr))
@@ -361,9 +349,13 @@ void UiDashboard::OnBootTimer(lv_timer_t* timer)
 void UiDashboard::UpdateData()
 {
   char text[32];
-  lv_label_set_text(wifi_label_, WifiText());
-  lv_obj_set_style_text_color(
-      wifi_label_, lv_color_hex(WifiStaGetLink() == WifiLink::UP ? kGreen : kOrange), 0);
+  wifi_sta_list_t clients{};
+  if (esp_wifi_ap_get_sta_list(&clients) != ESP_OK)
+  {
+    clients.num = 0;
+  }
+  std::snprintf(text, sizeof(text), "%u", clients.num);
+  lv_label_set_text(wifi_label_, text);
 
   const unsigned heap_free = static_cast<unsigned>(
       heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
