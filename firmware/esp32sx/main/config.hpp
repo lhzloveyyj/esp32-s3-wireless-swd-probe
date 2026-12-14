@@ -228,4 +228,12 @@ constexpr uint16_t kNetworkConsoleTcpPort = 3334;
 constexpr uint16_t kUsbDataTcpPort = 3335;
 /// N32 USB OTA 双向中继端口 / N32 USB OTA bidirectional relay port.
 constexpr uint16_t kUsbOtaTcpPort = 3336;
+
+/// 电压检测输入：GPIO8 对应 ESP32-S3 ADC1_CH7，默认直接测量 0–3.3 V。
+/// Voltage-sense input: GPIO8 is ESP32-S3 ADC1_CH7, measuring 0–3.3 V directly.
+constexpr int kAdcVoltageGpio = 8;
+constexpr int kAdcVoltageChannel = 7;
+/// 外部电阻分压后的换算倍数；直接输入时为 1.0。
+/// Scale after an external resistor divider; use 1.0 for a direct input.
+constexpr float kAdcVoltageScale = 1.0f;
 }  // namespace XrDap::Config

@@ -3,8 +3,12 @@
 
 #include <cstdio>
 
+#include "config.hpp"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_adc/adc_cali.h"
+#include "esp_adc/adc_cali_scheme.h"
+#include "esp_adc/adc_oneshot.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
@@ -81,6 +85,10 @@ constexpr uint32_t kPrimaryInk = 0xDBEAAE;
 constexpr uint32_t kRed = 0xE5485B;
 constexpr uint32_t kPhysicalFlashBytes = 16U * 1024U * 1024U;
 constexpr uint32_t kPartitionsEnd = 0x217000U;
+
+adc_oneshot_unit_handle_t voltage_adc_ = nullptr;
+adc_cali_handle_t voltage_cali_ = nullptr;
+bool voltage_adc_ready_ = false;
 
 void AddRectangle(lv_obj_t* parent, int x, int y, int width, int height,
                   uint32_t color, int radius = 0)
@@ -188,6 +196,77 @@ void AddChipIcon(lv_obj_t* parent)
 uint32_t TickMs()
 {
   return static_cast<uint32_t>(esp_timer_get_time() / 1000);
+}
+
+bool InitVoltageAdc()
+{
+  adc_oneshot_unit_init_cfg_t unit_config = {};
+  unit_config.unit_id = ADC_UNIT_1;
+  unit_config.ulp_mode = ADC_ULP_MODE_DISABLE;
+  if (adc_oneshot_new_unit(&unit_config, &voltage_adc_) != ESP_OK)
+  {
+    voltage_adc_ = nullptr;
+    return false;
+  }
+
+  adc_oneshot_chan_cfg_t channel_config = {};
+  channel_config.atten = ADC_ATTEN_DB_12;
+  channel_config.bitwidth = ADC_BITWIDTH_DEFAULT;
+  if (adc_oneshot_config_channel(
+          voltage_adc_, static_cast<adc_channel_t>(Config::kAdcVoltageChannel),
+          &channel_config) != ESP_OK)
+  {
+    adc_oneshot_del_unit(voltage_adc_);
+    voltage_adc_ = nullptr;
+    return false;
+  }
+
+  adc_cali_curve_fitting_config_t calibration_config = {};
+  calibration_config.unit_id = ADC_UNIT_1;
+  calibration_config.chan = static_cast<adc_channel_t>(Config::kAdcVoltageChannel);
+  calibration_config.atten = ADC_ATTEN_DB_12;
+  calibration_config.bitwidth = ADC_BITWIDTH_DEFAULT;
+#if ADC_CALI_SCHEME_CURVE_FITTING_SUPPORTED
+  if (adc_cali_create_scheme_curve_fitting(&calibration_config, &voltage_cali_) != ESP_OK)
+  {
+    voltage_cali_ = nullptr;
+  }
+#endif
+  return true;
+}
+
+uint32_t ReadVoltageMillivolts()
+{
+  if (!voltage_adc_ready_)
+  {
+    voltage_adc_ready_ = InitVoltageAdc();
+    if (!voltage_adc_ready_)
+    {
+      return 0;
+    }
+  }
+
+  int total = 0;
+  constexpr int kSamples = 8;
+  for (int sample = 0; sample < kSamples; ++sample)
+  {
+    int raw = 0;
+    if (adc_oneshot_read(voltage_adc_,
+                         static_cast<adc_channel_t>(Config::kAdcVoltageChannel),
+                         &raw) != ESP_OK)
+    {
+      return 0;
+    }
+    total += raw;
+  }
+  const int average_raw = total / kSamples;
+
+  int millivolts = average_raw * 3300 / 4095;
+  if (voltage_cali_ != nullptr)
+  {
+    (void)adc_cali_raw_to_voltage(voltage_cali_, average_raw, &millivolts);
+  }
+  return static_cast<uint32_t>(millivolts * Config::kAdcVoltageScale);
 }
 
 const char* UpdateModeText(UpdateMode mode)
@@ -356,10 +435,10 @@ void UiDashboard::BuildUi()
   lv_obj_t* clients = AddCard(pages_[0], 7, 51, 71, 27);
   AddLabel(clients, 5, 3, "CLIENTS", kDim);
   wifi_label_ = AddLabel(clients, 5, 12, "0", kAccent, &lv_font_montserrat_14);
-  lv_obj_t* battery = AddCard(pages_[0], 82, 51, 71, 27);
-  AddLabel(battery, 5, 3, "BATTERY", kDim);
-  battery_label_ =
-      AddLabel(battery, 5, 12, "--%", kInk, &lv_font_montserrat_14);
+  lv_obj_t* voltage = AddCard(pages_[0], 82, 51, 71, 27);
+  AddLabel(voltage, 5, 3, "VOLTAGE", kDim);
+  voltage_label_ =
+      AddLabel(voltage, 5, 12, "-- V", kInk, &lv_font_montserrat_14);
 
   pages_[1] = CreatePage("NETWORK", 1);
   AddLabel(pages_[1], 8, 20, "IP ADDRESS", kDim);
@@ -497,6 +576,16 @@ void UiDashboard::UpdateData()
   std::snprintf(text, sizeof(text), "%.1f", psram_free / (1024.0 * 1024.0));
   lv_label_set_text(psram_label_, text);
 
+  const uint32_t voltage_mv = ReadVoltageMillivolts();
+  if (voltage_mv == 0)
+  {
+    lv_label_set_text(voltage_label_, "-- V");
+  }
+  else
+  {
+    std::snprintf(text, sizeof(text), "%.2f V", voltage_mv / 1000.0);
+    lv_label_set_text(voltage_label_, text);
+  }
 }
 
 void UiDashboard::UpdateFirmwarePage()

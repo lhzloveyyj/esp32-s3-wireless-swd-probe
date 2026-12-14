@@ -48,7 +48,7 @@ class UiDashboard
   lv_obj_t* psram_label_ = nullptr;
   lv_obj_t* flash_label_ = nullptr;
   lv_obj_t* wifi_label_ = nullptr;
-  lv_obj_t* battery_label_ = nullptr;
+  lv_obj_t* voltage_label_ = nullptr;
   lv_obj_t* update_mode_label_ = nullptr;
   lv_obj_t* update_percent_label_ = nullptr;
   lv_obj_t* update_phase_label_ = nullptr;

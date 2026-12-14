@@ -7,5 +7,5 @@ idf_component_register(SRCS "main.cpp" "hold_button.cpp" "status_led.cpp" "statu
                        "ui_dashboard.cpp"
                        EMBED_FILES "resources/boot_animation.gif"
                        INCLUDE_DIRS "." ${XRDAP_COMMON_INCLUDES}
-                       REQUIRES ${XRDAP_COMMON_REQUIRES} esp_lcd esp_driver_spi lvgl
+                       REQUIRES ${XRDAP_COMMON_REQUIRES} esp_lcd esp_driver_spi lvgl esp_adc
                        LDFRAGMENTS "../../common/linker.lf")
