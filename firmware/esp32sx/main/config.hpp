@@ -229,13 +229,13 @@ constexpr uint16_t kUsbDataTcpPort = 3335;
 /// N32 USB OTA 双向中继端口 / N32 USB OTA bidirectional relay port.
 constexpr uint16_t kUsbOtaTcpPort = 3336;
 
-/// 电压检测输入：GPIO8 对应 ESP32-S3 ADC1_CH7，默认直接测量 0–3.3 V。
-/// Voltage-sense input: GPIO8 is ESP32-S3 ADC1_CH7, measuring 0–3.3 V directly.
+/// 电压检测输入：GPIO8 对应 ESP32-S3 ADC1_CH7，经两个 10 kΩ 电阻 1:1 分压。
+/// Voltage-sense input: GPIO8 is ESP32-S3 ADC1_CH7, divided 1:1 by two 10 kΩ resistors.
 constexpr int kAdcVoltageGpio = 8;
 constexpr int kAdcVoltageChannel = 7;
-/// 外部电阻分压后的换算倍数；直接输入时为 1.0。
-/// Scale after an external resistor divider; use 1.0 for a direct input.
-constexpr float kAdcVoltageScale = 1.0f;
+/// 两个 10 kΩ 电阻把输入电压分成一半，ADC 读数乘 2 得到实际电压。
+/// Two 10 kΩ resistors halve the input; scale the ADC reading by 2.
+constexpr float kAdcVoltageScale = 2.0f;
 
 /// 1.47 英寸 172x320 ST7789 面板，按 320x172 横屏显示。
 /// The 1.47-inch 172x320 ST7789 panel is used in 320x172 landscape orientation.
@@ -277,8 +277,4 @@ constexpr bool kTouchInvertY = false;
 /// Raw CST816D coordinate ranges: X is 0-319 and Y is 0-171.
 constexpr uint16_t kTouchRawWidth = 320;
 constexpr uint16_t kTouchRawHeight = 172;
-/// 触摸调试模式：开机直接显示触摸按钮测试界面；设为 false 使用仪表盘。
-/// Touch debug mode: show the touch-button test screen after boot; set false for the
-/// dashboard.
-constexpr bool kTouchTestMode = true;
 }  // namespace XrDap::Config

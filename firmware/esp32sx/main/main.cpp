@@ -48,7 +48,6 @@
 #include "st7789_display.hpp"
 #include "swd_engine.hpp"
 #include "touch_cst816d.hpp"
-#include "touch_test_ui.hpp"
 #include "uart_console.hpp"
 #include "ui_dashboard.hpp"
 #include "usb_data_stream.hpp"
@@ -342,16 +341,8 @@ extern "C" void app_main(void)
   static Cst816dTouch touch;
   (void)touch.Start();
   InstallLvglMemoryPort();
-  if constexpr (Config::kTouchTestMode)
-  {
-    static TouchTestUi touch_ui(lcd, touch);
-    (void)touch_ui.Start(Config::kSwdCore);
-  }
-  else
-  {
-    static UiDashboard ui(lcd, touch);
-    (void)ui.Start(Config::kSwdCore);
-  }
+  static UiDashboard ui(lcd, touch);
+  (void)ui.Start(Config::kSwdCore);
   ESP_LOGI("xrdap",
            "heap: internal free=%u minimum=%u, PSRAM free=%u",
            static_cast<unsigned>(
