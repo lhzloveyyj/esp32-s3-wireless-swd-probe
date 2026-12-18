@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "config.hpp"
 #include "esp_lcd_types.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -12,8 +13,9 @@
 namespace XrDap
 {
 
-/// 160x80 横屏 ST7735S，SPI2，CS=GPIO21。
-class St7735Display
+/// 320x172 横屏 ST7789，SPI2，CS=GPIO21。
+/// 320x172 landscape ST7789, SPI2, CS=GPIO21.
+class St7789Display
 {
  public:
   bool Start(int core);
@@ -39,7 +41,7 @@ class St7735Display
   SemaphoreHandle_t io_mutex_ = nullptr;
   SemaphoreHandle_t flush_done_ = nullptr;
   esp_lcd_panel_io_handle_t io_ = nullptr;
-  alignas(64) uint16_t strip_buffer_[160 * 4] = {};
+  alignas(64) uint16_t strip_buffer_[Config::kDisplayWidth * 4] = {};
 };
 
 }  // namespace XrDap

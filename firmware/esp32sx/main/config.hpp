@@ -236,4 +236,49 @@ constexpr int kAdcVoltageChannel = 7;
 /// 外部电阻分压后的换算倍数；直接输入时为 1.0。
 /// Scale after an external resistor divider; use 1.0 for a direct input.
 constexpr float kAdcVoltageScale = 1.0f;
+
+/// 1.47 英寸 172x320 ST7789 面板，按 320x172 横屏显示。
+/// The 1.47-inch 172x320 ST7789 panel is used in 320x172 landscape orientation.
+constexpr int kDisplayWidth = 320;
+constexpr int kDisplayHeight = 172;
+/// 面板有效区位于控制器 240x320 显存的中间，横屏后对应 y 方向 34 像素偏移。
+/// The active area is centered in the controller's 240x320 memory; after swapping axes
+/// this becomes a 34-pixel y offset in landscape orientation.
+constexpr int kDisplayOffsetX = 0;
+constexpr int kDisplayOffsetY = 34;
+/// 横屏方向（MX | MV | BGR）。若显示旋转 180 度改为 0xA8；若红蓝互换，清除 0x08。
+/// Landscape direction (MX | MV | BGR). Use 0xA8 to rotate 180 degrees; clear 0x08 when
+/// red and blue are exchanged.
+constexpr uint8_t kDisplayMadctl = 0x68;
+/// 常见 ST7789 面板需要反色输出才能显示正确颜色；不需要时改为 false。
+/// Most ST7789 panels need color inversion; set this to false when colors look inverted.
+constexpr bool kDisplayInverted = true;
+/// SPI2 显示屏引脚 / SPI2 display pins.
+constexpr int kDisplaySclkGpio = 9;
+constexpr int kDisplayMosiGpio = 10;
+constexpr int kDisplayResetGpio = 11;
+constexpr int kDisplayDcGpio = 12;
+constexpr int kDisplayCsGpio = 21;
+
+/// CST816D 电容触摸，I2C 地址 0x15。
+/// CST816D capacitive touch, I2C address 0x15.
+constexpr uint8_t kTouchAddress = 0x15;
+constexpr int kTouchSdaGpio = 48;
+constexpr int kTouchSclGpio = 47;
+constexpr int kTouchIntGpio = 39;
+constexpr int kTouchResetGpio = 38;
+/// CST816D 的原始 X/Y 轴与横屏显示方向垂直，需要交换后再映射到 320x172。
+/// The raw CST816D X/Y axes are perpendicular to the landscape display and must be
+/// swapped before mapping to 320x172.
+constexpr bool kTouchSwapXY = true;
+constexpr bool kTouchInvertX = false;
+constexpr bool kTouchInvertY = false;
+/// CST816D 原始 X/Y 坐标量程：X 为 0–319，Y 为 0–171。
+/// Raw CST816D coordinate ranges: X is 0-319 and Y is 0-171.
+constexpr uint16_t kTouchRawWidth = 320;
+constexpr uint16_t kTouchRawHeight = 172;
+/// 触摸调试模式：开机直接显示触摸按钮测试界面；设为 false 使用仪表盘。
+/// Touch debug mode: show the touch-button test screen after boot; set false for the
+/// dashboard.
+constexpr bool kTouchTestMode = true;
 }  // namespace XrDap::Config

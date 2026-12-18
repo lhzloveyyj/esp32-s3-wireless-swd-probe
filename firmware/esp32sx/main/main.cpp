@@ -38,14 +38,17 @@
 #include "heap_report.hpp"
 #include "hold_button.hpp"
 #include "libxr.hpp"
+#include "lvgl_port.hpp"
 #include "n32_update_status.hpp"
 #include "network_console.hpp"
 #include "probe_app.hpp"
 #include "probe_info.hpp"
 #include "restart.hpp"
 #include "status_panel.hpp"
-#include "st7735_display.hpp"
+#include "st7789_display.hpp"
 #include "swd_engine.hpp"
+#include "touch_cst816d.hpp"
+#include "touch_test_ui.hpp"
 #include "uart_console.hpp"
 #include "ui_dashboard.hpp"
 #include "usb_data_stream.hpp"
@@ -334,10 +337,21 @@ extern "C" void app_main(void)
   (void)network_console.Start(0);
   static UsbDataStream usb_data;
   (void)usb_data.Start(0);
-  static St7735Display lcd;
+  static St7789Display lcd;
   (void)lcd.Start(0);
-  static UiDashboard ui(lcd);
-  (void)ui.Start(Config::kSwdCore);
+  static Cst816dTouch touch;
+  (void)touch.Start();
+  InstallLvglMemoryPort();
+  if constexpr (Config::kTouchTestMode)
+  {
+    static TouchTestUi touch_ui(lcd, touch);
+    (void)touch_ui.Start(Config::kSwdCore);
+  }
+  else
+  {
+    static UiDashboard ui(lcd, touch);
+    (void)ui.Start(Config::kSwdCore);
+  }
   ESP_LOGI("xrdap",
            "heap: internal free=%u minimum=%u, PSRAM free=%u",
            static_cast<unsigned>(

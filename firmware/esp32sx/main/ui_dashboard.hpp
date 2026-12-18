@@ -3,26 +3,28 @@
 
 #include <cstdint>
 
+#include "config.hpp"
 #include "lvgl.h"
 
 namespace XrDap
 {
 
-class St7735Display;
+class St7789Display;
+class Cst816dTouch;
 
 /// 四页自动轮播状态仪表盘。
 class UiDashboard
 {
  public:
-  explicit UiDashboard(St7735Display& display);
+  UiDashboard(St7789Display& display, Cst816dTouch& touch);
   bool Start(int core);
 
  private:
   static void TaskEntry(void* arg);
   static void Flush(lv_display_t* display, const lv_area_t* area, uint8_t* pixels);
-  static void OnPageTimer(lv_timer_t* timer);
   static void OnDataTimer(lv_timer_t* timer);
   static void OnUpdateTimer(lv_timer_t* timer);
+  static void OnTouchTimer(lv_timer_t* timer);
   static void OnBootTimer(lv_timer_t* timer);
 
   void Run();
@@ -35,8 +37,10 @@ class UiDashboard
                      const lv_font_t* font = nullptr);
   void UpdateData();
   void UpdateFirmwarePage();
+  void NavigatePage(int delta);
 
-  St7735Display& display_;
+  St7789Display& display_;
+  Cst816dTouch& touch_;
   int core_ = 0;
   bool started_ = false;
   uint8_t page_ = 0;
@@ -54,16 +58,20 @@ class UiDashboard
   lv_obj_t* update_phase_label_ = nullptr;
   lv_obj_t* update_bytes_label_ = nullptr;
   lv_obj_t* update_bar_ = nullptr;
-  lv_timer_t* page_timer_ = nullptr;
   lv_timer_t* data_timer_ = nullptr;
   lv_timer_t* update_timer_ = nullptr;
+  lv_timer_t* touch_timer_ = nullptr;
   lv_timer_t* boot_timer_ = nullptr;
   bool update_page_visible_ = false;
   uint32_t update_generation_ = 0;
   uint32_t update_release_ms_ = 0;
   uint32_t update_bar_color_ = 0;
-  // 单块全屏缓冲让换页动画尽量一次刷新完成，同时把额外内部 RAM 控制在 25.6 KiB。
-  alignas(64) uint8_t draw_buffer_[160 * 80 * sizeof(uint16_t)] = {};
+  // 320x24 的分带缓冲由 LVGL 分成多次刷新，避免把 107.5 KiB 全屏缓冲放进内部 RAM。
+  // A 320x24 band buffer lets LVGL flush in several strips without placing a 107.5 KiB
+  // full-frame buffer in internal RAM.
+  static constexpr int kDrawBufferLines = 24;
+  alignas(64) uint8_t draw_buffer_[Config::kDisplayWidth * kDrawBufferLines *
+                                   sizeof(uint16_t)] = {};
 };
 
 }  // namespace XrDap
