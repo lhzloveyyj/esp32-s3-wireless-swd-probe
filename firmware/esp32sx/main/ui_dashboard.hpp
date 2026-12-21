@@ -40,6 +40,7 @@ class UiDashboard
   static void TaskEntry(void* arg);
   static void Flush(lv_display_t* display, const lv_area_t* area, uint8_t* pixels);
   static void FlushDone(void* ctx);
+  static void FinishBootAnimationAsync(void* ctx);
   static void OnDataTimer(lv_timer_t* timer);
   static void OnUpdateTimer(lv_timer_t* timer);
   static void OnTouchTimer(lv_timer_t* timer);
@@ -64,6 +65,8 @@ class UiDashboard
   void HandleTap(uint16_t x, uint16_t y);
   void UpdateData();
   void UpdateFirmwarePage();
+  void SetBootProgress(int width);
+  void FinishBootAnimation();
 
   static Page IndexToPage(uint8_t index);
   static Page ParentPage(Page page);
@@ -75,6 +78,7 @@ class UiDashboard
   Cst816dTouch& touch_;
   int core_ = 0;
   bool started_ = false;
+  bool boot_transition_pending_ = false;
   Page page_ = Page::kHome;
   Page flash_return_page_ = Page::kHome;
   uint8_t port_index_ = 0;
@@ -86,7 +90,8 @@ class UiDashboard
 
   lv_display_t* display_driver_ = nullptr;
   lv_obj_t* boot_screen_ = nullptr;
-  lv_obj_t* boot_gif_ = nullptr;
+  lv_obj_t* boot_progress_fill_ = nullptr;
+  lv_obj_t* boot_progress_dot_ = nullptr;
   lv_obj_t* pages_[kPageCount] = {};
 
   lv_obj_t* clients_label_ = nullptr;
@@ -117,8 +122,11 @@ class UiDashboard
   lv_timer_t* update_timer_ = nullptr;
   lv_timer_t* touch_timer_ = nullptr;
   lv_timer_t* boot_timer_ = nullptr;
+  uint32_t boot_started_ms_ = 0;
+  int boot_progress_width_ = -1;
 
-  static constexpr uint32_t kBootAnimationMs = 2200;
+  static constexpr uint32_t kBootProgressMs = 2000;
+  static constexpr uint32_t kBootProgressPeriodMs = 8;
   static constexpr int kDrawBufferLines = 24;
   static constexpr size_t kDrawBufferSize =
       Config::kDisplayWidth * kDrawBufferLines * sizeof(uint16_t);

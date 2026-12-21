@@ -20,11 +20,6 @@
 #include "st7789_display.hpp"
 #include "ui_assets/hz_dap_assets.hpp"
 
-extern "C" const uint8_t boot_animation_gif_start[]
-    asm("_binary_boot_animation_gif_start");
-extern "C" const uint8_t boot_animation_gif_end[]
-    asm("_binary_boot_animation_gif_end");
-
 namespace XrDap
 {
 namespace
@@ -40,6 +35,10 @@ constexpr uint32_t kPasswordRevealMs = 10000;
 constexpr uint32_t kHandlerMaxSleepMs = 2;
 constexpr int kDisplayWidth = Config::kDisplayWidth;
 constexpr int kDisplayHeight = Config::kDisplayHeight;
+constexpr int kBootTrackX = 44;
+constexpr int kBootTrackY = 96;
+constexpr int kBootTrackWidth = 232;
+constexpr int kBootDotSize = 6;
 
 constexpr uint32_t kBackground = 0x080E16;
 constexpr uint32_t kForeground = 0xF4F8FF;
@@ -266,18 +265,17 @@ void UiDashboard::FlushDone(void* ctx)
 void UiDashboard::BuildUi()
 {
   boot_screen_ = AddPage();
-  static lv_image_dsc_t boot_gif_dsc = {};
-  boot_gif_dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
-  boot_gif_dsc.header.cf = LV_COLOR_FORMAT_RAW;
-  boot_gif_dsc.data_size =
-      static_cast<uint32_t>(boot_animation_gif_end - boot_animation_gif_start);
-  boot_gif_dsc.data = boot_animation_gif_start;
-  boot_gif_ = lv_gif_create(boot_screen_);
-  lv_gif_set_color_format(boot_gif_, LV_COLOR_FORMAT_RGB565);
-  lv_obj_set_size(boot_gif_, kDisplayWidth, 160);
-  lv_obj_set_pos(boot_gif_, 0, 6);
-  lv_gif_set_src(boot_gif_, &boot_gif_dsc);
-  lv_image_set_inner_align(boot_gif_, LV_IMAGE_ALIGN_CONTAIN);
+  lv_obj_set_style_bg_color(boot_screen_, lv_color_hex(0x000000), 0);
+  AddText(boot_screen_, 0, 74, kDisplayWidth, "HZ-DAP", kForeground, &hz_font_sg_38,
+          LV_TEXT_ALIGN_CENTER, 0);
+  AddBox(boot_screen_, kBootTrackX, kBootTrackY, kBootTrackWidth, 2, kLine, 1);
+  boot_progress_fill_ = AddBox(boot_screen_, kBootTrackX, kBootTrackY, 0, 2,
+                               kForeground, 1);
+  boot_progress_dot_ =
+      AddBox(boot_screen_, kBootTrackX - kBootDotSize / 2,
+             kBootTrackY + 1 - kBootDotSize / 2, kBootDotSize, kBootDotSize,
+             kForeground, kBootDotSize / 2);
+  lv_obj_set_hidden(boot_progress_fill_, true);
 
   BuildHomePage();
   BuildNetworkPage();
@@ -881,16 +879,68 @@ void UiDashboard::OnTouchTimer(lv_timer_t* timer)
   self->HandleTouch(self->touch_.Poll());
 }
 
+void UiDashboard::SetBootProgress(int width)
+{
+  if (boot_progress_fill_ == nullptr || boot_progress_dot_ == nullptr)
+  {
+    return;
+  }
+  width = std::clamp(width, 0, kBootTrackWidth);
+  lv_obj_set_width(boot_progress_fill_, width);
+  lv_obj_set_hidden(boot_progress_fill_, width == 0);
+  lv_obj_set_x(boot_progress_dot_, kBootTrackX + width - kBootDotSize / 2);
+}
+
 void UiDashboard::OnBootTimer(lv_timer_t* timer)
 {
   auto* self = static_cast<UiDashboard*>(lv_timer_get_user_data(timer));
-  lv_gif_set_src(self->boot_gif_, nullptr);
+  const uint32_t elapsed =
+      std::min<uint32_t>(TickMs() - self->boot_started_ms_, kBootProgressMs);
+  const int width =
+      static_cast<int>(static_cast<uint64_t>(kBootTrackWidth) * elapsed /
+                       kBootProgressMs);
+  if (width != self->boot_progress_width_)
+  {
+    self->boot_progress_width_ = width;
+    self->SetBootProgress(width);
+  }
+  if (elapsed >= kBootProgressMs)
+  {
+    self->FinishBootAnimation();
+  }
+}
+
+void UiDashboard::FinishBootAnimation()
+{
+  if (boot_screen_ == nullptr || boot_transition_pending_)
+  {
+    return;
+  }
+  boot_transition_pending_ = true;
+  if (lv_async_call(&UiDashboard::FinishBootAnimationAsync, this) != LV_RESULT_OK)
+  {
+    boot_transition_pending_ = false;
+  }
+}
+
+void UiDashboard::FinishBootAnimationAsync(void* ctx)
+{
+  auto* self = static_cast<UiDashboard*>(ctx);
+  if (self->boot_screen_ == nullptr)
+  {
+    return;
+  }
+  if (self->boot_timer_ != nullptr)
+  {
+    lv_timer_delete(self->boot_timer_);
+    self->boot_timer_ = nullptr;
+  }
   self->ShowPage(Page::kHome);
   lv_obj_delete_async(self->boot_screen_);
   self->boot_screen_ = nullptr;
-  self->boot_gif_ = nullptr;
-  self->boot_timer_ = nullptr;
-  lv_timer_delete(timer);
+  self->boot_progress_fill_ = nullptr;
+  self->boot_progress_dot_ = nullptr;
+  self->boot_transition_pending_ = false;
 }
 
 void UiDashboard::Run()
@@ -930,7 +980,11 @@ void UiDashboard::Run()
   update_timer_ =
       lv_timer_create(&UiDashboard::OnUpdateTimer, kUpdateTimerPeriodMs, this);
   touch_timer_ = lv_timer_create(&UiDashboard::OnTouchTimer, kTouchPeriodMs, this);
-  boot_timer_ = lv_timer_create(&UiDashboard::OnBootTimer, kBootAnimationMs, this);
+  boot_timer_ =
+      lv_timer_create(&UiDashboard::OnBootTimer, kBootProgressPeriodMs, this);
+  boot_started_ms_ = TickMs();
+  boot_progress_width_ = 0;
+  SetBootProgress(0);
   ESP_LOGI(kTag, "LVGL touch dashboard ready");
 
   for (;;)
