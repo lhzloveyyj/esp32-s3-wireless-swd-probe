@@ -137,7 +137,7 @@ class UiDashboard
   static constexpr uint32_t kBootFullFrameTimeoutMs = 1000;
   static constexpr uint32_t kBootTransitionMs = 480;
   static constexpr uint32_t kPageTransitionMs = 300;
-  static constexpr int kDrawBufferLines = 24;
+  static constexpr int kDrawBufferLines = 32;
   static constexpr size_t kDrawBufferSize =
       Config::kDisplayWidth * kDrawBufferLines * sizeof(uint16_t);
   alignas(64) uint8_t draw_buffer_[2][kDrawBufferSize] = {};
