@@ -12,15 +12,22 @@ CONFIG_SPIRAM_SPEED_80M=y
 CONFIG_SPIRAM_USE_MALLOC=y
 CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096
 CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=32768
-CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=n
+CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
 CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
 CONFIG_SPIRAM_MEMTEST=n
-# 32 KB 指令缓存和 32 KB 数据缓存（64 KB 数据缓存要多占 32 KB 内部 RAM，堆不够时 lwIP 发包会卡住）
-# 32 KB instruction cache and 32 KB data cache (a 64 KB data cache takes 32 KB more internal
-# RAM, and lwIP stalls on sending when the heap runs short).
-CONFIG_ESP32S3_INSTRUCTION_CACHE_32KB=y
+# 16 KB 指令缓存给内部堆腾出 16 KB；数据缓存保持 32 KB（64 KB 数据缓存要多占 32 KB 内部
+# RAM，堆不够时 lwIP 发包会卡住）
+# A 16 KB instruction cache frees 16 KB for the internal heap. The data cache stays at 32 KB
+# (a 64 KB data cache takes 32 KB more internal RAM, and lwIP stalls on sending when the heap
+# runs short).
+CONFIG_ESP32S3_INSTRUCTION_CACHE_16KB=y
 CONFIG_ESP32S3_DATA_CACHE_32KB=y
 CONFIG_LWIP_TCPIP_TASK_AFFINITY_CPU0=y
+# lwIP 代码放 Flash，数据缓冲仍优先放 PSRAM；保留 Wi-Fi 热路径在 IRAM
+# Keep lwIP code in flash while its data buffers still prefer PSRAM; Wi-Fi hot paths remain
+# in IRAM for latency.
+CONFIG_LWIP_IRAM_OPTIMIZATION=n
+CONFIG_LWIP_EXTRA_IRAM_OPTIMIZATION=n
 # 参考 ESP-IDF 的 examples/wifi/iperf（S3）：更大的块确认窗口、更大的 lwIP 邮箱，lwIP 任务优先级与 Wi-Fi 任务相同
 # After ESP-IDF's examples/wifi/iperf (S3): larger block-ack windows, larger lwIP mailboxes,
 # and the lwIP task at the priority of the Wi-Fi task.
@@ -34,12 +41,13 @@ CONFIG_LWIP_TCPIP_TASK_PRIO=23
 # watchdog timeout.
 CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1=n
 
-# 加大无线收发队列，减少突发流量时的丢包：Wi-Fi 静态/动态接收缓冲、动态发送缓冲、TCP 窗口和发送缓冲
+# 加大无线收发队列，减少突发流量时的丢包：Wi-Fi 静态/动态接收缓冲、静态/缓存发送缓冲、TCP 窗口和发送缓冲
 # Larger radio queues lose fewer packets under bursts: Wi-Fi static and dynamic receive
-# buffers, dynamic send buffers, TCP window and send buffer.
+# buffers, static and cache send buffers, TCP window and send buffer.
 CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=24
 CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=128
-CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=128
+CONFIG_ESP_WIFI_STATIC_TX_BUFFER_NUM=8
+CONFIG_ESP_WIFI_CACHE_TX_BUFFER_NUM=32
 CONFIG_LWIP_TCP_SND_BUF_DEFAULT=32768
 CONFIG_LWIP_TCP_WND_DEFAULT=32768
 CONFIG_LWIP_TCP_OOSEQ_MAX_PBUFS=8
