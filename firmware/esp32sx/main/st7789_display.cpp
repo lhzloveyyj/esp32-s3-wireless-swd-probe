@@ -46,6 +46,15 @@ bool St7789Display::OnColorDone(esp_lcd_panel_io_handle_t, esp_lcd_panel_io_even
                                 void* ctx)
 {
   auto* display = static_cast<St7789Display*>(ctx);
+  const auto callback = display->transfer_done_cb_;
+  void* callback_ctx = display->transfer_done_ctx_;
+  display->transfer_done_cb_ = nullptr;
+  display->transfer_done_ctx_ = nullptr;
+  display->transfer_busy_.store(false, std::memory_order_release);
+  if (callback != nullptr)
+  {
+    callback(callback_ctx);
+  }
   BaseType_t woken = pdFALSE;
   xSemaphoreGiveFromISR(display->flush_done_, &woken);
   return woken == pdTRUE;
@@ -199,6 +208,23 @@ void St7789Display::Release()
 bool St7789Display::DrawBitmap(int x_start, int y_start, int x_end, int y_end,
                                const void* pixels)
 {
+  if (!StartBitmap(x_start, y_start, x_end, y_end, pixels, nullptr, nullptr))
+  {
+    return false;
+  }
+  return xSemaphoreTake(flush_done_, pdMS_TO_TICKS(2000)) == pdTRUE;
+}
+
+bool St7789Display::DrawBitmapAsync(int x_start, int y_start, int x_end, int y_end,
+                                    const void* pixels, TransferDoneCallback done,
+                                    void* done_ctx)
+{
+  return StartBitmap(x_start, y_start, x_end, y_end, pixels, done, done_ctx);
+}
+
+bool St7789Display::StartBitmap(int x_start, int y_start, int x_end, int y_end,
+                                const void* pixels, TransferDoneCallback done, void* done_ctx)
+{
   if (!ready_.load() || pixels == nullptr || x_start < 0 || y_start < 0 ||
       x_end > kWidth || y_end > kHeight || x_start >= x_end || y_start >= y_end)
   {
@@ -208,16 +234,27 @@ bool St7789Display::DrawBitmap(int x_start, int y_start, int x_end, int y_end,
   {
     return false;
   }
+  if (transfer_busy_.exchange(true, std::memory_order_acq_rel))
+  {
+    xSemaphoreGive(io_mutex_);
+    return false;
+  }
   (void)xSemaphoreTake(flush_done_, 0);
+  transfer_done_cb_ = done;
+  transfer_done_ctx_ = done_ctx;
   const size_t bytes =
       static_cast<size_t>(x_end - x_start) * static_cast<size_t>(y_end - y_start) *
       sizeof(uint16_t);
-  const bool complete =
-      SetWindow(x_start, y_start, x_end, y_end) &&
-      esp_lcd_panel_io_tx_color(io_, 0x2C, pixels, bytes) == ESP_OK &&
-      xSemaphoreTake(flush_done_, pdMS_TO_TICKS(2000)) == pdTRUE;
+  const bool started = SetWindow(x_start, y_start, x_end, y_end) &&
+                       esp_lcd_panel_io_tx_color(io_, 0x2C, pixels, bytes) == ESP_OK;
+  if (!started)
+  {
+    transfer_done_cb_ = nullptr;
+    transfer_done_ctx_ = nullptr;
+    transfer_busy_.store(false, std::memory_order_release);
+  }
   xSemaphoreGive(io_mutex_);
-  return complete;
+  return started;
 }
 
 bool St7789Display::FillRect(int x_start, int y_start, int x_end, int y_end,

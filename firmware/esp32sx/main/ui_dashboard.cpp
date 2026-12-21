@@ -251,9 +251,16 @@ void UiDashboard::TaskEntry(void* arg)
 void UiDashboard::Flush(lv_display_t* display, const lv_area_t* area, uint8_t* pixels)
 {
   auto* self = static_cast<UiDashboard*>(lv_display_get_user_data(display));
-  (void)self->display_.DrawBitmap(area->x1, area->y1, area->x2 + 1, area->y2 + 1,
-                                  pixels);
-  lv_display_flush_ready(display);
+  if (!self->display_.DrawBitmapAsync(area->x1, area->y1, area->x2 + 1, area->y2 + 1,
+                                      pixels, &UiDashboard::FlushDone, display))
+  {
+    lv_display_flush_ready(display);
+  }
+}
+
+void UiDashboard::FlushDone(void* ctx)
+{
+  lv_display_flush_ready(static_cast<lv_display_t*>(ctx));
 }
 
 void UiDashboard::BuildUi()
@@ -909,7 +916,8 @@ void UiDashboard::Run()
     return;
   }
   lv_display_set_color_format(display_driver_, LV_COLOR_FORMAT_RGB565_SWAPPED);
-  lv_display_set_buffers(display_driver_, draw_buffer_, nullptr, sizeof(draw_buffer_),
+  lv_display_set_buffers(display_driver_, draw_buffer_[0], draw_buffer_[1],
+                         sizeof(draw_buffer_[0]),
                          LV_DISPLAY_RENDER_MODE_PARTIAL);
   lv_display_set_flush_cb(display_driver_, &UiDashboard::Flush);
   lv_display_set_user_data(display_driver_, this);

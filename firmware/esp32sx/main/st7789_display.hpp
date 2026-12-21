@@ -18,8 +18,12 @@ namespace XrDap
 class St7789Display
 {
  public:
+  using TransferDoneCallback = void (*)(void*);
+
   bool Start(int core);
   bool DrawBitmap(int x_start, int y_start, int x_end, int y_end, const void* pixels);
+  bool DrawBitmapAsync(int x_start, int y_start, int x_end, int y_end, const void* pixels,
+                       TransferDoneCallback done, void* done_ctx);
   bool FillRect(int x_start, int y_start, int x_end, int y_end, uint16_t rgb565);
   bool IsReady() const { return ready_.load(); }
 
@@ -34,13 +38,18 @@ class St7789Display
   bool ResetPanel();
   bool Command(uint8_t cmd, const uint8_t* data = nullptr, size_t len = 0);
   bool SetWindow(int x_start, int y_start, int x_end, int y_end);
+  bool StartBitmap(int x_start, int y_start, int x_end, int y_end, const void* pixels,
+                   TransferDoneCallback done, void* done_ctx);
 
   int core_ = 0;
   bool started_ = false;
   std::atomic<bool> ready_{false};
+  std::atomic<bool> transfer_busy_{false};
   SemaphoreHandle_t io_mutex_ = nullptr;
   SemaphoreHandle_t flush_done_ = nullptr;
   esp_lcd_panel_io_handle_t io_ = nullptr;
+  TransferDoneCallback transfer_done_cb_ = nullptr;
+  void* transfer_done_ctx_ = nullptr;
   alignas(64) uint16_t strip_buffer_[Config::kDisplayWidth * 4] = {};
 };
 

@@ -39,6 +39,7 @@ class UiDashboard
 
   static void TaskEntry(void* arg);
   static void Flush(lv_display_t* display, const lv_area_t* area, uint8_t* pixels);
+  static void FlushDone(void* ctx);
   static void OnDataTimer(lv_timer_t* timer);
   static void OnUpdateTimer(lv_timer_t* timer);
   static void OnTouchTimer(lv_timer_t* timer);
@@ -119,8 +120,9 @@ class UiDashboard
 
   static constexpr uint32_t kBootAnimationMs = 2200;
   static constexpr int kDrawBufferLines = 24;
-  alignas(64) uint8_t draw_buffer_[Config::kDisplayWidth * kDrawBufferLines *
-                                   sizeof(uint16_t)] = {};
+  static constexpr size_t kDrawBufferSize =
+      Config::kDisplayWidth * kDrawBufferLines * sizeof(uint16_t);
+  alignas(64) uint8_t draw_buffer_[2][kDrawBufferSize] = {};
 };
 
 }  // namespace XrDap
