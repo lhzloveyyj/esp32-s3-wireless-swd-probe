@@ -250,14 +250,17 @@ void UiDashboard::TaskEntry(void* arg)
 void UiDashboard::Flush(lv_display_t* display, const lv_area_t* area, uint8_t* pixels)
 {
   auto* self = static_cast<UiDashboard*>(lv_display_get_user_data(display));
+  const bool last_part = lv_display_flush_is_last(display);
   const bool first_boot_frame =
-      self->boot_screen_ != nullptr && !self->display_on_ &&
-      lv_display_flush_is_last(display);
+      self->boot_screen_ != nullptr && !self->display_on_ && last_part;
+  const bool full_boot_frame =
+      self->boot_screen_ != nullptr && self->boot_progress_width_ >= kBootTrackWidth &&
+      last_part;
+  const auto done_cb = full_boot_frame ? &UiDashboard::BootFullFlushDone
+                                       : (first_boot_frame ? &UiDashboard::BootFlushDone
+                                                           : &UiDashboard::FlushDone);
   if (!self->display_.DrawBitmapAsync(area->x1, area->y1, area->x2 + 1, area->y2 + 1,
-                                      pixels,
-                                      first_boot_frame ? &UiDashboard::BootFlushDone
-                                                       : &UiDashboard::FlushDone,
-                                      display))
+                                      pixels, done_cb, display))
   {
     lv_display_flush_ready(display);
   }
@@ -274,6 +277,14 @@ void UiDashboard::BootFlushDone(void* ctx)
   auto* self = static_cast<UiDashboard*>(lv_display_get_user_data(display));
   lv_display_flush_ready(display);
   self->boot_first_frame_done_.store(true, std::memory_order_release);
+}
+
+void UiDashboard::BootFullFlushDone(void* ctx)
+{
+  auto* display = static_cast<lv_display_t*>(ctx);
+  auto* self = static_cast<UiDashboard*>(lv_display_get_user_data(display));
+  lv_display_flush_ready(display);
+  self->boot_full_frame_done_.store(true, std::memory_order_release);
 }
 
 void UiDashboard::BuildUi()
@@ -497,7 +508,10 @@ void UiDashboard::ShowPage(Page page)
     SetPasswordVisible(false);
   }
   page_ = page;
-  lv_screen_load(pages_[static_cast<size_t>(page)]);
+  lv_obj_t* screen = pages_[static_cast<size_t>(page)];
+  lv_screen_load_anim(screen, LV_SCREEN_LOAD_ANIM_FADE_IN,
+                      kPageTransitionMs, 0, false);
+  SetScreenAnimationEaseOut(screen);
 }
 
 void UiDashboard::ShowPort(uint8_t index)
@@ -871,6 +885,15 @@ uint8_t UiDashboard::PageToIndex(Page page)
   }
 }
 
+void UiDashboard::SetScreenAnimationEaseOut(lv_obj_t* screen)
+{
+  lv_anim_t* animation = lv_anim_get(screen, nullptr);
+  if (animation != nullptr)
+  {
+    lv_anim_set_path_cb(animation, lv_anim_path_ease_out);
+  }
+}
+
 bool UiDashboard::InRect(uint16_t x, uint16_t y, int left, int top, int width,
                          int height)
 {
@@ -908,8 +931,9 @@ void UiDashboard::SetBootProgress(int width)
 void UiDashboard::OnBootTimer(lv_timer_t* timer)
 {
   auto* self = static_cast<UiDashboard*>(lv_timer_get_user_data(timer));
+  const uint32_t raw_elapsed = TickMs() - self->boot_started_ms_;
   const uint32_t elapsed =
-      std::min<uint32_t>(TickMs() - self->boot_started_ms_, kBootProgressMs);
+      std::min<uint32_t>(raw_elapsed, kBootProgressMs);
   const int width =
       static_cast<int>(static_cast<uint64_t>(kBootTrackWidth) * elapsed /
                        kBootProgressMs);
@@ -918,7 +942,7 @@ void UiDashboard::OnBootTimer(lv_timer_t* timer)
     self->boot_progress_width_ = width;
     self->SetBootProgress(width);
   }
-  if (elapsed >= kBootProgressMs)
+  if (raw_elapsed >= kBootProgressMs + kBootFullFrameTimeoutMs)
   {
     self->FinishBootAnimation();
   }
@@ -953,8 +977,14 @@ void UiDashboard::FinishBootAnimationAsync(void* ctx)
   {
     self->display_on_ = self->display_.DisplayOn();
   }
-  self->ShowPage(Page::kHome);
-  lv_obj_delete_async(self->boot_screen_);
+  // 满进度条已经由 DMA 写完，再淡入主页；旧开机页在动画结束后自动删除。
+  // The full progress frame has been written by DMA; fade in the home page and let
+  // LVGL delete the old boot screen when the transition completes.
+  self->page_ = Page::kHome;
+  lv_obj_t* home_page = self->pages_[static_cast<size_t>(Page::kHome)];
+  lv_screen_load_anim(home_page, LV_SCREEN_LOAD_ANIM_FADE_IN,
+                      kBootTransitionMs, 0, true);
+  SetScreenAnimationEaseOut(home_page);
   self->boot_screen_ = nullptr;
   self->boot_progress_fill_ = nullptr;
   self->boot_progress_dot_ = nullptr;
@@ -1020,6 +1050,11 @@ void UiDashboard::Run()
       {
         ESP_LOGE(kTag, "display enable failed");
       }
+    }
+    if (boot_screen_ != nullptr && boot_progress_width_ >= kBootTrackWidth &&
+        boot_full_frame_done_.exchange(false, std::memory_order_acq_rel))
+    {
+      FinishBootAnimation();
     }
   }
 }

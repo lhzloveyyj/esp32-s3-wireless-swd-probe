@@ -42,6 +42,7 @@ class UiDashboard
   static void Flush(lv_display_t* display, const lv_area_t* area, uint8_t* pixels);
   static void FlushDone(void* ctx);
   static void BootFlushDone(void* ctx);
+  static void BootFullFlushDone(void* ctx);
   static void FinishBootAnimationAsync(void* ctx);
   static void OnDataTimer(lv_timer_t* timer);
   static void OnUpdateTimer(lv_timer_t* timer);
@@ -73,6 +74,7 @@ class UiDashboard
   static Page IndexToPage(uint8_t index);
   static Page ParentPage(Page page);
   static uint8_t PageToIndex(Page page);
+  static void SetScreenAnimationEaseOut(lv_obj_t* screen);
   static bool InRect(uint16_t x, uint16_t y, int left, int top, int width,
                      int height);
 
@@ -83,6 +85,7 @@ class UiDashboard
   bool boot_transition_pending_ = false;
   bool display_on_ = false;
   std::atomic<bool> boot_first_frame_done_{false};
+  std::atomic<bool> boot_full_frame_done_{false};
   Page page_ = Page::kHome;
   Page flash_return_page_ = Page::kHome;
   uint8_t port_index_ = 0;
@@ -131,6 +134,9 @@ class UiDashboard
 
   static constexpr uint32_t kBootProgressMs = 2000;
   static constexpr uint32_t kBootProgressPeriodMs = 8;
+  static constexpr uint32_t kBootFullFrameTimeoutMs = 1000;
+  static constexpr uint32_t kBootTransitionMs = 480;
+  static constexpr uint32_t kPageTransitionMs = 300;
   static constexpr int kDrawBufferLines = 24;
   static constexpr size_t kDrawBufferSize =
       Config::kDisplayWidth * kDrawBufferLines * sizeof(uint16_t);
