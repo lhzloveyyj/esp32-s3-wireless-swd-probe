@@ -1,18 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 #include "config.hpp"
 #include "lvgl.h"
+#include "touch_cst816d.hpp"
 
 namespace XrDap
 {
 
 class St7789Display;
-class Cst816dTouch;
 
-/// 四页自动轮播状态仪表盘。
+/// 320x172 触控状态界面：主页、网络、接口、内存和 N32 更新状态。
 class UiDashboard
 {
  public:
@@ -20,6 +21,22 @@ class UiDashboard
   bool Start(int core);
 
  private:
+  enum class Page : uint8_t
+  {
+    kHome,
+    kNetwork,
+    kPassword,
+    kInterfaces,
+    kPort,
+    kMemory,
+    kFlash,
+    kCount,
+  };
+
+  static constexpr size_t kPageCount = static_cast<size_t>(Page::kCount);
+  static constexpr size_t kPortCount = 4;
+  static constexpr size_t kPasswordLength = 8;
+
   static void TaskEntry(void* arg);
   static void Flush(lv_display_t* display, const lv_area_t* area, uint8_t* pixels);
   static void OnDataTimer(lv_timer_t* timer);
@@ -29,46 +46,78 @@ class UiDashboard
 
   void Run();
   void BuildUi();
-  void ShowPage(uint8_t index);
-  lv_obj_t* CreatePage(const char* title, uint8_t page_index);
-  lv_obj_t* AddCard(lv_obj_t* parent, int x, int y, int width, int height,
-                    bool primary = false);
-  lv_obj_t* AddLabel(lv_obj_t* parent, int x, int y, const char* text, uint32_t color,
-                     const lv_font_t* font = nullptr);
+  void BuildHomePage();
+  void BuildNetworkPage();
+  void BuildPasswordPage();
+  void BuildInterfacesPage();
+  void BuildPortPage();
+  void BuildMemoryPage();
+  void BuildFlashPage();
+
+  void ShowPage(Page page);
+  void ShowPort(uint8_t index);
+  void NavigateMain(int delta);
+  void ReturnFromSubpage();
+  void SetPasswordVisible(bool visible);
+  void HandleTouch(const TouchEvent& event);
+  void HandleTap(uint16_t x, uint16_t y);
   void UpdateData();
   void UpdateFirmwarePage();
-  void NavigatePage(int delta);
+
+  static Page IndexToPage(uint8_t index);
+  static Page ParentPage(Page page);
+  static uint8_t PageToIndex(Page page);
+  static bool InRect(uint16_t x, uint16_t y, int left, int top, int width,
+                     int height);
 
   St7789Display& display_;
   Cst816dTouch& touch_;
   int core_ = 0;
   bool started_ = false;
-  uint8_t page_ = 0;
+  Page page_ = Page::kHome;
+  Page flash_return_page_ = Page::kHome;
+  uint8_t port_index_ = 0;
+  bool password_visible_ = false;
+  uint32_t password_hide_at_ms_ = 0;
+  bool flash_result_pending_ = false;
+  uint32_t flash_release_ms_ = 0;
+  uint32_t update_generation_ = 0;
+
   lv_display_t* display_driver_ = nullptr;
   lv_obj_t* boot_screen_ = nullptr;
   lv_obj_t* boot_gif_ = nullptr;
-  lv_obj_t* pages_[5] = {};
+  lv_obj_t* pages_[kPageCount] = {};
+
+  lv_obj_t* clients_label_ = nullptr;
+  lv_obj_t* voltage_label_ = nullptr;
   lv_obj_t* heap_label_ = nullptr;
   lv_obj_t* psram_label_ = nullptr;
   lv_obj_t* flash_label_ = nullptr;
-  lv_obj_t* wifi_label_ = nullptr;
-  lv_obj_t* voltage_label_ = nullptr;
-  lv_obj_t* update_mode_label_ = nullptr;
-  lv_obj_t* update_percent_label_ = nullptr;
-  lv_obj_t* update_phase_label_ = nullptr;
-  lv_obj_t* update_bytes_label_ = nullptr;
-  lv_obj_t* update_bar_ = nullptr;
+
+  lv_obj_t* password_value_label_ = nullptr;
+  lv_obj_t* password_dots_[kPasswordLength] = {};
+  lv_obj_t* eye_icon_ = nullptr;
+  lv_obj_t* eye_off_icon_ = nullptr;
+
+  lv_obj_t* port_title_label_ = nullptr;
+  lv_obj_t* port_value_label_ = nullptr;
+
+  lv_obj_t* flash_mode_label_ = nullptr;
+  lv_obj_t* flash_mode_dot_ = nullptr;
+  lv_obj_t* flash_status_label_ = nullptr;
+  lv_obj_t* flash_percent_label_ = nullptr;
+  lv_obj_t* flash_bytes_label_ = nullptr;
+  lv_obj_t* flash_total_label_ = nullptr;
+  lv_obj_t* flash_arc_ = nullptr;
+  lv_obj_t* flash_check_ = nullptr;
+  uint32_t flash_indicator_color_ = 0;
+
   lv_timer_t* data_timer_ = nullptr;
   lv_timer_t* update_timer_ = nullptr;
   lv_timer_t* touch_timer_ = nullptr;
   lv_timer_t* boot_timer_ = nullptr;
-  bool update_page_visible_ = false;
-  uint32_t update_generation_ = 0;
-  uint32_t update_release_ms_ = 0;
-  uint32_t update_bar_color_ = 0;
-  // 320x24 的分带缓冲由 LVGL 分成多次刷新，避免把 107.5 KiB 全屏缓冲放进内部 RAM。
-  // A 320x24 band buffer lets LVGL flush in several strips without placing a 107.5 KiB
-  // full-frame buffer in internal RAM.
+
+  static constexpr uint32_t kBootAnimationMs = 2200;
   static constexpr int kDrawBufferLines = 24;
   alignas(64) uint8_t draw_buffer_[Config::kDisplayWidth * kDrawBufferLines *
                                    sizeof(uint16_t)] = {};
