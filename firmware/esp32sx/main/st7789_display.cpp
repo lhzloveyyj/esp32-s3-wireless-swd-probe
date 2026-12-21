@@ -175,8 +175,10 @@ bool St7789Display::Init()
   ok = ok && Command(Config::kDisplayInverted ? 0x21 : 0x20);
   ok = ok && Command(0x13);
   vTaskDelay(pdMS_TO_TICKS(10));
-  ok = ok && Command(0x29);
-  vTaskDelay(pdMS_TO_TICKS(100));
+  // 保持显示关闭，等开机页第一帧写完再发送 0x29，避免露出 ST7789 GRAM 里的旧画面。
+  // Keep the panel off until the first boot frame is complete, so stale GRAM content
+  // from before reset cannot appear.
+  ok = ok && Command(0x28);
   if (!ok)
   {
     ESP_LOGE(kTag, "ST7789 initialization command failed");
@@ -191,6 +193,21 @@ bool St7789Display::Init()
            Config::kDisplayResetGpio, Config::kDisplayDcGpio, Config::kDisplayCsGpio,
            Config::kDisplayOffsetX, Config::kDisplayOffsetY, Config::kDisplayMadctl);
   return true;
+}
+
+bool St7789Display::DisplayOn()
+{
+  if (!ready_.load())
+  {
+    return false;
+  }
+  if (xSemaphoreTake(io_mutex_, pdMS_TO_TICKS(1000)) != pdTRUE)
+  {
+    return false;
+  }
+  const bool ok = Command(0x29);
+  xSemaphoreGive(io_mutex_);
+  return ok;
 }
 
 void St7789Display::Release()

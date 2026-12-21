@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 
@@ -40,6 +41,7 @@ class UiDashboard
   static void TaskEntry(void* arg);
   static void Flush(lv_display_t* display, const lv_area_t* area, uint8_t* pixels);
   static void FlushDone(void* ctx);
+  static void BootFlushDone(void* ctx);
   static void FinishBootAnimationAsync(void* ctx);
   static void OnDataTimer(lv_timer_t* timer);
   static void OnUpdateTimer(lv_timer_t* timer);
@@ -79,6 +81,8 @@ class UiDashboard
   int core_ = 0;
   bool started_ = false;
   bool boot_transition_pending_ = false;
+  bool display_on_ = false;
+  std::atomic<bool> boot_first_frame_done_{false};
   Page page_ = Page::kHome;
   Page flash_return_page_ = Page::kHome;
   uint8_t port_index_ = 0;

@@ -25,6 +25,7 @@ class St7789Display
   bool DrawBitmapAsync(int x_start, int y_start, int x_end, int y_end, const void* pixels,
                        TransferDoneCallback done, void* done_ctx);
   bool FillRect(int x_start, int y_start, int x_end, int y_end, uint16_t rgb565);
+  bool DisplayOn();
   bool IsReady() const { return ready_.load(); }
 
  private:

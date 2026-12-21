@@ -250,8 +250,14 @@ void UiDashboard::TaskEntry(void* arg)
 void UiDashboard::Flush(lv_display_t* display, const lv_area_t* area, uint8_t* pixels)
 {
   auto* self = static_cast<UiDashboard*>(lv_display_get_user_data(display));
+  const bool first_boot_frame =
+      self->boot_screen_ != nullptr && !self->display_on_ &&
+      lv_display_flush_is_last(display);
   if (!self->display_.DrawBitmapAsync(area->x1, area->y1, area->x2 + 1, area->y2 + 1,
-                                      pixels, &UiDashboard::FlushDone, display))
+                                      pixels,
+                                      first_boot_frame ? &UiDashboard::BootFlushDone
+                                                       : &UiDashboard::FlushDone,
+                                      display))
   {
     lv_display_flush_ready(display);
   }
@@ -260,6 +266,14 @@ void UiDashboard::Flush(lv_display_t* display, const lv_area_t* area, uint8_t* p
 void UiDashboard::FlushDone(void* ctx)
 {
   lv_display_flush_ready(static_cast<lv_display_t*>(ctx));
+}
+
+void UiDashboard::BootFlushDone(void* ctx)
+{
+  auto* display = static_cast<lv_display_t*>(ctx);
+  auto* self = static_cast<UiDashboard*>(lv_display_get_user_data(display));
+  lv_display_flush_ready(display);
+  self->boot_first_frame_done_.store(true, std::memory_order_release);
 }
 
 void UiDashboard::BuildUi()
@@ -935,6 +949,10 @@ void UiDashboard::FinishBootAnimationAsync(void* ctx)
     lv_timer_delete(self->boot_timer_);
     self->boot_timer_ = nullptr;
   }
+  if (!self->display_on_)
+  {
+    self->display_on_ = self->display_.DisplayOn();
+  }
   self->ShowPage(Page::kHome);
   lv_obj_delete_async(self->boot_screen_);
   self->boot_screen_ = nullptr;
@@ -994,6 +1012,15 @@ void UiDashboard::Run()
         wait_ms > kHandlerMaxSleepMs
             ? kHandlerMaxSleepMs
             : (wait_ms == 0U ? 1U : wait_ms)));
+    if (!display_on_ &&
+        boot_first_frame_done_.exchange(false, std::memory_order_acq_rel))
+    {
+      display_on_ = display_.DisplayOn();
+      if (!display_on_)
+      {
+        ESP_LOGE(kTag, "display enable failed");
+      }
+    }
   }
 }
 
