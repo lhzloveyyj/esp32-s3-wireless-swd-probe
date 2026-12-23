@@ -15,6 +15,7 @@
 #include "freertos/event_groups.h"
 #include "nvs_flash.h"
 #include "config.hpp"
+#include "probe_info.hpp"
 #include "restart.hpp"
 
 namespace XrDap
@@ -231,9 +232,10 @@ esp_err_t WifiStaStart(uint32_t timeout_ms)
   ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_RAM));
 
   wifi_config_t wifi = {};
-  strlcpy(reinterpret_cast<char*>(wifi.ap.ssid), Config::kSoftApSsid,
+  const char* ssid = ProbeAccessPointSsid();
+  strlcpy(reinterpret_cast<char*>(wifi.ap.ssid), ssid,
           sizeof(wifi.ap.ssid));
-  wifi.ap.ssid_len = strlen(Config::kSoftApSsid);
+  wifi.ap.ssid_len = strlen(ssid);
   strlcpy(reinterpret_cast<char*>(wifi.ap.password), Config::kSoftApPassword,
           sizeof(wifi.ap.password));
   wifi.ap.channel = Config::kSoftApChannel;

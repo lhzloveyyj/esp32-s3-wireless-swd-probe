@@ -132,7 +132,7 @@ class UiDashboard
   uint32_t boot_started_ms_ = 0;
   int boot_progress_width_ = -1;
 
-  static constexpr uint32_t kBootProgressMs = 2000;
+  static constexpr uint32_t kBootProgressMs = 1000;
   static constexpr uint32_t kBootProgressPeriodMs = 8;
   static constexpr uint32_t kBootFullFrameTimeoutMs = 1000;
   static constexpr uint32_t kBootTransitionMs = 480;

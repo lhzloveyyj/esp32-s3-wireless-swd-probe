@@ -17,6 +17,7 @@
 #include "freertos/idf_additions.h"
 #include "freertos/task.h"
 #include "n32_update_status.hpp"
+#include "probe_info.hpp"
 #include "st7789_display.hpp"
 #include "ui_assets/hz_dap_assets.hpp"
 
@@ -357,7 +358,7 @@ void UiDashboard::BuildNetworkPage()
   AddImage(page, UiAssets::kWifi, 255, 55, 45, 45);
 
   AddBox(page, 9, 112, 302, 52, kTile, 13);
-  AddText(page, 22, 145, 0, Config::kSoftApSsid, kForeground,
+  AddText(page, 22, 145, 0, ProbeAccessPointSsid(), kForeground,
           &hz_font_sg_20);
   AddImage(page, UiAssets::kKey, 218, 127);
   AddText(page, 228, 144, 50, "密码", kMint, &hz_font_cjk_17,
@@ -372,7 +373,7 @@ void UiDashboard::BuildPasswordPage()
   AddBackHeader(page, "热点密码", &hz_font_cjk_20);
   AddImage(page, UiAssets::kWifi, 279, 12, 25, 25);
 
-  AddText(page, 17, 86, 0, Config::kSoftApSsid, kSubtext, &hz_font_sg_24);
+  AddText(page, 17, 86, 0, ProbeAccessPointSsid(), kSubtext, &hz_font_sg_24);
   AddBox(page, 9, 103, 302, 61, kTile, 13);
   for (size_t index = 0; index < kPasswordLength; ++index)
   {

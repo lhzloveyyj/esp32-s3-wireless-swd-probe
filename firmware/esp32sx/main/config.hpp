@@ -139,9 +139,10 @@ constexpr int kWifiButtonGpio = -1;
 /// 按住 Wi-Fi 清除按键多久才清除 / How long the Wi-Fi clear button must be held.
 constexpr uint32_t kWifiClearHoldMs = 5000;
 
-/// 独立无线下载模式使用 ESP 自建热点，不连接外部路由器 / Standalone wireless download
-/// mode uses an ESP-created access point instead of joining an external router.
-inline constexpr char kSoftApSsid[] = "XR-DAP-S3";
+/// 独立无线下载模式使用 ESP 自建热点，不连接外部路由器。热点名由探针出厂 MAC 生成：
+/// DAP_<MAC 后 4 位> / Standalone wireless download mode uses an ESP-created access point
+/// instead of joining an external router. Its name is derived from the factory MAC:
+/// DAP_<last 4 digits of the MAC>.
 inline constexpr char kSoftApPassword[] = "12345678";
 inline constexpr uint8_t kSoftApChannel = 1;
 inline constexpr uint8_t kSoftApMaxClients = 4;

@@ -13,6 +13,7 @@
 #include "freertos/idf_additions.h"
 #include "heap_report.hpp"
 #include "lwip/sockets.h"
+#include "probe_info.hpp"
 #include "wifi_settings.hpp"
 
 namespace XrDap
@@ -179,7 +180,7 @@ void NetworkConsole::PrintStatus(int fd)
       "运行时间: %lld s\r\n"
       "内部堆: free=%u, minimum=%u, largest=%u\r\n"
       "PSRAM: free=%u\r\n",
-      Config::kSoftApSsid, static_cast<long long>(uptime_s),
+      ProbeAccessPointSsid(), static_cast<long long>(uptime_s),
       static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
       static_cast<unsigned>(
           heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
@@ -300,7 +301,7 @@ bool NetworkConsole::HandleCommand(int fd, char* line)
   {
     const WifiStatus status = settings_.Status();
     char response[192];
-    const char* ssid = status.ssid[0] != 0 ? status.ssid : Config::kSoftApSsid;
+    const char* ssid = status.ssid[0] != 0 ? status.ssid : ProbeAccessPointSsid();
     std::snprintf(response, sizeof(response), "Wi-Fi 状态: %s, SSID=%s, RSSI=%d dBm\r\n",
                   status.connected ? "已连接" : "未连接", ssid, status.rssi);
     (void)SendAll(fd, response);

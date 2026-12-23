@@ -27,5 +27,8 @@ const char* ProbeSerial();
 /// mDNS 主机名，例如 xrdap-6789ab（MAC 后 3 字节，小写）/ mDNS host name, e.g.
 /// xrdap-6789ab (last 3 MAC bytes, lower case).
 const char* ProbeHostname();
+/// Wi-Fi 热点名，例如 DAP_89AB（DAP_ 加出厂 MAC 后 4 位）/ Wi-Fi access-point name, e.g.
+/// DAP_89AB (DAP_ followed by the last 4 digits of the factory MAC).
+const char* ProbeAccessPointSsid();
 
 }  // namespace XrDap
