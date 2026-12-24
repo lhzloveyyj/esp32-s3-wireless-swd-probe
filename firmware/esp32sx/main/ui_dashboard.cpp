@@ -4,11 +4,13 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 
 #include "config.hpp"
 #include "esp_adc/adc_cali.h"
 #include "esp_adc/adc_cali_scheme.h"
 #include "esp_adc/adc_oneshot.h"
+#include "esp_event.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_netif.h"
@@ -54,6 +56,11 @@ constexpr uint32_t kOrange = 0xFFB45F;
 constexpr uint32_t kRed = 0xE5485B;
 constexpr uint32_t kPhysicalFlashBytes = 16U * 1024U * 1024U;
 constexpr uint32_t kPartitionsEnd = 0x217000U;
+constexpr size_t kMaxBlockedClients = 8;
+
+portMUX_TYPE blocked_clients_lock = portMUX_INITIALIZER_UNLOCKED;
+uint8_t blocked_client_macs[kMaxBlockedClients][6] = {};
+size_t blocked_client_count = 0;
 
 constexpr const char* kPortTitles[4] = {
     "SWD / DAP",
@@ -67,6 +74,87 @@ constexpr const char* kPortValues[4] = {
     "3335",
     "3336",
 };
+
+bool ClientIsBlocked(const uint8_t mac[6])
+{
+  portENTER_CRITICAL(&blocked_clients_lock);
+  bool found = false;
+  for (size_t index = 0; index < blocked_client_count; ++index)
+  {
+    if (std::memcmp(blocked_client_macs[index], mac, 6) == 0)
+    {
+      found = true;
+      break;
+    }
+  }
+  portEXIT_CRITICAL(&blocked_clients_lock);
+  return found;
+}
+
+void BlockClient(const uint8_t mac[6])
+{
+  portENTER_CRITICAL(&blocked_clients_lock);
+  bool exists = false;
+  for (size_t index = 0; index < blocked_client_count; ++index)
+  {
+    if (std::memcmp(blocked_client_macs[index], mac, 6) == 0)
+    {
+      exists = true;
+      break;
+    }
+  }
+  if (!exists && blocked_client_count < kMaxBlockedClients)
+  {
+    std::memcpy(blocked_client_macs[blocked_client_count], mac, 6);
+    ++blocked_client_count;
+  }
+  portEXIT_CRITICAL(&blocked_clients_lock);
+}
+
+void UnblockClient(size_t index)
+{
+  portENTER_CRITICAL(&blocked_clients_lock);
+  if (index < blocked_client_count)
+  {
+    for (size_t next = index + 1; next < blocked_client_count; ++next)
+    {
+      std::memcpy(blocked_client_macs[next - 1], blocked_client_macs[next], 6);
+    }
+    --blocked_client_count;
+  }
+  portEXIT_CRITICAL(&blocked_clients_lock);
+}
+
+size_t CopyBlockedClients(uint8_t output[kMaxBlockedClients][6])
+{
+  portENTER_CRITICAL(&blocked_clients_lock);
+  const size_t count = blocked_client_count;
+  if (count != 0U)
+  {
+    std::memcpy(output, blocked_client_macs, count * 6U);
+  }
+  portEXIT_CRITICAL(&blocked_clients_lock);
+  return count;
+}
+
+void OnBlockedClientConnected(void*,
+                              esp_event_base_t event_base,
+                              int32_t event_id,
+                              void* event_data)
+{
+  if (event_base != WIFI_EVENT ||
+      event_id != WIFI_EVENT_AP_STACONNECTED ||
+      event_data == nullptr)
+  {
+    return;
+  }
+  const auto* event =
+      static_cast<const wifi_event_ap_staconnected_t*>(event_data);
+  if (ClientIsBlocked(event->mac))
+  {
+    (void)esp_wifi_deauth_sta(event->aid);
+  }
+}
 
 adc_oneshot_unit_handle_t voltage_adc_ = nullptr;
 adc_cali_handle_t voltage_cali_ = nullptr;
@@ -239,6 +327,8 @@ bool UiDashboard::Start(int core)
   }
   started_ = true;
   core_ = core;
+  (void)esp_event_handler_register(WIFI_EVENT, WIFI_EVENT_AP_STACONNECTED,
+                                   &OnBlockedClientConnected, nullptr);
   return xTaskCreatePinnedToCoreWithCaps(
              &UiDashboard::TaskEntry, "ui", kStackSize, this, kPriority, nullptr, core,
              MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS;
@@ -308,6 +398,7 @@ void UiDashboard::BuildUi()
   BuildNetworkPage();
   BuildPasswordPage();
   BuildClientsPage();
+  BuildClientConfirmPage();
   BuildInterfacesPage();
   BuildPortPage();
   BuildMemoryPage();
@@ -400,9 +491,10 @@ void UiDashboard::BuildClientsPage()
 {
   lv_obj_t* page = AddPage();
   pages_[static_cast<size_t>(Page::kClients)] = page;
-  AddBackHeader(page, "已连接客户端", &hz_font_cjk_20);
+  clients_title_label_ =
+      AddBackHeader(page, "客户端", &hz_font_cjk_20);
   clients_count_label_ =
-      AddText(page, 222, 31, 82, "0 / 4", kSubtext, &hz_font_sg_17,
+      AddText(page, 178, 31, 124, "已阻止 0", kSubtext, &hz_font_cjk_17,
               LV_TEXT_ALIGN_RIGHT);
 
   clients_empty_label_ =
@@ -414,17 +506,44 @@ void UiDashboard::BuildClientsPage()
     const int y = 49 + static_cast<int>(index) * 29;
     client_row_boxes_[index] = AddBox(page, 9, y, 302, 25, kTile, 8);
     client_ip_labels_[index] =
-        AddText(page, 18, y + 18, 112, "", kForeground, &hz_font_sg_17);
+        AddText(page, 18, y + 18, 86, "", kForeground, &hz_font_sg_17);
     client_mac_labels_[index] =
-        AddText(page, 145, y + 18, 72, "", kSubtext, &hz_font_sg_17);
+        AddText(page, 106, y + 18, 68, "", kSubtext, &hz_font_sg_17);
     client_rssi_labels_[index] =
-        AddText(page, 221, y + 18, 80, "", kForeground, &hz_font_sg_17,
+        AddText(page, 176, y + 18, 44, "", kForeground, &hz_font_sg_17,
                 LV_TEXT_ALIGN_RIGHT);
+    client_action_boxes_[index] =
+        AddBox(page, 228, y, 74, 25, kLine, 8);
+    client_action_labels_[index] =
+        AddText(page, 228, y + 18, 74, "断开", kRed, &hz_font_cjk_17,
+                LV_TEXT_ALIGN_CENTER);
     lv_obj_set_hidden(client_row_boxes_[index], true);
     lv_obj_set_hidden(client_ip_labels_[index], true);
     lv_obj_set_hidden(client_mac_labels_[index], true);
     lv_obj_set_hidden(client_rssi_labels_[index], true);
+    lv_obj_set_hidden(client_action_boxes_[index], true);
+    lv_obj_set_hidden(client_action_labels_[index], true);
   }
+}
+
+void UiDashboard::BuildClientConfirmPage()
+{
+  lv_obj_t* page = AddPage();
+  pages_[static_cast<size_t>(Page::kClientConfirm)] = page;
+  AddBackHeader(page, "断开客户端", &hz_font_cjk_20);
+
+  client_confirm_mac_label_ =
+      AddText(page, 17, 82, 286, "MAC --:--:--", kForeground,
+              &hz_font_sg_17);
+  AddText(page, 17, 112, 286, "断开并阻止重连", kOrange,
+          &hz_font_cjk_17);
+
+  AddBox(page, 20, 125, 128, 37, kTile, 10);
+  AddText(page, 20, 150, 128, "取消", kForeground, &hz_font_cjk_17,
+          LV_TEXT_ALIGN_CENTER);
+  AddBox(page, 172, 125, 128, 37, kTile, 10);
+  AddText(page, 172, 150, 128, "断开", kRed, &hz_font_cjk_17,
+          LV_TEXT_ALIGN_CENTER);
 }
 
 void UiDashboard::BuildInterfacesPage()
@@ -675,6 +794,7 @@ void UiDashboard::HandleTap(uint16_t x, uint16_t y)
       }
       else if (InRect(x, y, 164, 112, 147, 52))
       {
+        clients_show_blocked_ = false;
         ShowPage(Page::kClients);
       }
       break;
@@ -726,6 +846,70 @@ void UiDashboard::HandleTap(uint16_t x, uint16_t y)
       if (InRect(x, y, 0, 0, 52, 48))
       {
         ShowPage(Page::kNetwork);
+        break;
+      }
+      if (InRect(x, y, 166, 0, 146, 48))
+      {
+        clients_show_blocked_ = !clients_show_blocked_;
+        UpdateData();
+        break;
+      }
+      for (size_t index = 0; index < kClientCount; ++index)
+      {
+        if (clients_show_blocked_)
+        {
+          const int row_top = 49 + static_cast<int>(index) * 29;
+          if (InRect(x, y, 9, row_top, 302, 25))
+          {
+            UnblockClient(index);
+            clients_show_blocked_ = false;
+            UpdateData();
+            break;
+          }
+          continue;
+        }
+        const int top = 49 + static_cast<int>(index) * 29;
+        if (!InRect(x, y, 228, top, 74, 25))
+        {
+          continue;
+        }
+        if (index >= active_client_count_)
+        {
+          break;
+        }
+        std::memcpy(client_confirm_mac_, active_client_macs_[index], 6);
+        client_confirm_valid_ = true;
+        char text[48];
+        std::snprintf(text, sizeof(text), "MAC %02X:%02X:%02X:%02X:%02X:%02X",
+                      client_confirm_mac_[0], client_confirm_mac_[1],
+                      client_confirm_mac_[2], client_confirm_mac_[3],
+                      client_confirm_mac_[4], client_confirm_mac_[5]);
+        lv_label_set_text(client_confirm_mac_label_, text);
+        ShowPage(Page::kClientConfirm);
+        break;
+      }
+      break;
+
+    case Page::kClientConfirm:
+      if (InRect(x, y, 0, 0, 52, 48) ||
+          InRect(x, y, 20, 125, 128, 37))
+      {
+        clients_show_blocked_ = false;
+        ShowPage(Page::kClients);
+        break;
+      }
+      if (InRect(x, y, 172, 125, 128, 37) && client_confirm_valid_)
+      {
+        BlockClient(client_confirm_mac_);
+        uint16_t aid = 0;
+        if (esp_wifi_ap_get_sta_aid(client_confirm_mac_, &aid) == ESP_OK)
+        {
+          (void)esp_wifi_deauth_sta(aid);
+        }
+        client_confirm_valid_ = false;
+        clients_show_blocked_ = true;
+        UpdateData();
+        ShowPage(Page::kClients);
       }
       break;
 
@@ -750,6 +934,11 @@ void UiDashboard::UpdateData()
   }
   const size_t client_count =
       std::min<size_t>(clients.num, kClientCount);
+  active_client_count_ = client_count;
+  for (size_t index = 0; index < client_count; ++index)
+  {
+    std::memcpy(active_client_macs_[index], clients.sta[index].mac, 6);
+  }
   std::snprintf(text, sizeof(text), "%u 台", static_cast<unsigned>(client_count));
   lv_label_set_text(clients_label_, text);
   if (network_clients_label_ != nullptr)
@@ -758,14 +947,6 @@ void UiDashboard::UpdateData()
                   static_cast<unsigned>(client_count));
     lv_label_set_text(network_clients_label_, text);
   }
-  if (clients_count_label_ != nullptr)
-  {
-    std::snprintf(text, sizeof(text), "%u / %u",
-                  static_cast<unsigned>(client_count),
-                  static_cast<unsigned>(kClientCount));
-    lv_label_set_text(clients_count_label_, text);
-  }
-
   esp_netif_pair_mac_ip_t pairs[kClientCount] = {};
   for (size_t index = 0; index < client_count; ++index)
   {
@@ -779,34 +960,92 @@ void UiDashboard::UpdateData()
         ap_netif, static_cast<int>(client_count), pairs);
   }
 
+  uint8_t blocked_macs[kMaxBlockedClients][6] = {};
+  const size_t blocked_count = CopyBlockedClients(blocked_macs);
+  const size_t visible_count =
+      clients_show_blocked_ ? std::min(blocked_count, kClientCount) : client_count;
+
+  if (clients_title_label_ != nullptr)
+  {
+    if (clients_show_blocked_)
+    {
+      std::snprintf(text, sizeof(text), "已阻止 %u",
+                    static_cast<unsigned>(blocked_count));
+    }
+    else
+    {
+      std::snprintf(text, sizeof(text), "客户端 %u",
+                    static_cast<unsigned>(client_count));
+    }
+    lv_label_set_text(clients_title_label_, text);
+  }
+  if (clients_count_label_ != nullptr)
+  {
+    if (clients_show_blocked_)
+    {
+      lv_label_set_text(clients_count_label_, "返回");
+    }
+    else
+    {
+      std::snprintf(text, sizeof(text), "已阻止 %u",
+                    static_cast<unsigned>(blocked_count));
+      lv_label_set_text(clients_count_label_, text);
+    }
+  }
   if (clients_empty_label_ != nullptr)
   {
-    lv_obj_set_hidden(clients_empty_label_, client_count != 0U);
+    lv_label_set_text(clients_empty_label_,
+                      clients_show_blocked_ ? "暂无阻止" : "暂无客户端");
+    lv_obj_set_hidden(clients_empty_label_, visible_count != 0U);
   }
   for (size_t index = 0; index < kClientCount; ++index)
   {
-    const bool visible = index < client_count;
+    const bool visible = index < visible_count;
     lv_obj_set_hidden(client_row_boxes_[index], !visible);
     lv_obj_set_hidden(client_ip_labels_[index], !visible);
-    lv_obj_set_hidden(client_mac_labels_[index], !visible);
-    lv_obj_set_hidden(client_rssi_labels_[index], !visible);
+    lv_obj_set_hidden(client_mac_labels_[index],
+                      !visible || clients_show_blocked_);
+    lv_obj_set_hidden(client_rssi_labels_[index],
+                      !visible || clients_show_blocked_);
+    lv_obj_set_hidden(client_action_boxes_[index], !visible);
+    lv_obj_set_hidden(client_action_labels_[index], !visible);
     if (!visible)
     {
       continue;
     }
 
-    char ip_text[16] = {};
-    (void)esp_ip4addr_ntoa(&pairs[index].ip, ip_text, sizeof(ip_text));
-    lv_label_set_text(client_ip_labels_[index], ip_text);
+    if (clients_show_blocked_)
+    {
+      const uint8_t* mac = blocked_macs[index];
+      lv_obj_set_x(client_ip_labels_[index], 18);
+      lv_obj_set_width(client_ip_labels_[index], 205);
+      std::snprintf(text, sizeof(text), "%02X:%02X:%02X:%02X:%02X:%02X",
+                    mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+      lv_label_set_text(client_ip_labels_[index], text);
+      lv_label_set_text(client_action_labels_[index], "恢复");
+      lv_obj_set_style_text_color(client_action_labels_[index],
+                                  lv_color_hex(kMint), 0);
+    }
+    else
+    {
+      lv_obj_set_x(client_ip_labels_[index], 18);
+      lv_obj_set_width(client_ip_labels_[index], 86);
+      char ip_text[16] = {};
+      (void)esp_ip4addr_ntoa(&pairs[index].ip, ip_text, sizeof(ip_text));
+      lv_label_set_text(client_ip_labels_[index], ip_text);
 
-    const uint8_t* mac = clients.sta[index].mac;
-    std::snprintf(text, sizeof(text), "%02X:%02X:%02X", mac[3], mac[4],
-                  mac[5]);
-    lv_label_set_text(client_mac_labels_[index], text);
+      const uint8_t* mac = clients.sta[index].mac;
+      std::snprintf(text, sizeof(text), "%02X:%02X:%02X", mac[3], mac[4],
+                    mac[5]);
+      lv_label_set_text(client_mac_labels_[index], text);
 
-    std::snprintf(text, sizeof(text), "%d dBm",
-                  static_cast<int>(clients.sta[index].rssi));
-    lv_label_set_text(client_rssi_labels_[index], text);
+      std::snprintf(text, sizeof(text), "%d",
+                    static_cast<int>(clients.sta[index].rssi));
+      lv_label_set_text(client_rssi_labels_[index], text);
+      lv_label_set_text(client_action_labels_[index], "断开");
+      lv_obj_set_style_text_color(client_action_labels_[index],
+                                  lv_color_hex(kRed), 0);
+    }
   }
 
   const uint32_t voltage_mv = ReadVoltageMillivolts();
@@ -997,6 +1236,8 @@ UiDashboard::Page UiDashboard::ParentPage(Page page)
       return Page::kNetwork;
     case Page::kClients:
       return Page::kNetwork;
+    case Page::kClientConfirm:
+      return Page::kClients;
     case Page::kPort:
       return Page::kInterfaces;
     default:

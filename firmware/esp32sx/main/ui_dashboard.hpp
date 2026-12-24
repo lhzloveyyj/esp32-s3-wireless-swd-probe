@@ -28,6 +28,7 @@ class UiDashboard
     kNetwork,
     kPassword,
     kClients,
+    kClientConfirm,
     kInterfaces,
     kPort,
     kMemory,
@@ -57,6 +58,7 @@ class UiDashboard
   void BuildNetworkPage();
   void BuildPasswordPage();
   void BuildClientsPage();
+  void BuildClientConfirmPage();
   void BuildInterfacesPage();
   void BuildPortPage();
   void BuildMemoryPage();
@@ -130,12 +132,21 @@ class UiDashboard
   uint32_t flash_indicator_color_ = 0;
 
   lv_obj_t* network_clients_label_ = nullptr;
+  lv_obj_t* clients_title_label_ = nullptr;
   lv_obj_t* clients_count_label_ = nullptr;
   lv_obj_t* clients_empty_label_ = nullptr;
   lv_obj_t* client_row_boxes_[kClientCount] = {};
   lv_obj_t* client_ip_labels_[kClientCount] = {};
   lv_obj_t* client_mac_labels_[kClientCount] = {};
   lv_obj_t* client_rssi_labels_[kClientCount] = {};
+  lv_obj_t* client_action_boxes_[kClientCount] = {};
+  lv_obj_t* client_action_labels_[kClientCount] = {};
+  lv_obj_t* client_confirm_mac_label_ = nullptr;
+  uint8_t client_confirm_mac_[6] = {};
+  uint8_t active_client_macs_[kClientCount][6] = {};
+  size_t active_client_count_ = 0;
+  bool client_confirm_valid_ = false;
+  bool clients_show_blocked_ = false;
 
   lv_timer_t* data_timer_ = nullptr;
   lv_timer_t* update_timer_ = nullptr;
