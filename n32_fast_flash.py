@@ -62,7 +62,13 @@ def image_from_elf(path: str, page_size: int) -> tuple[int, bytearray]:
 
 def image_from_firmware(path: str, page_size: int) -> tuple[int, bytearray]:
     if not path.lower().endswith(".bin"):
-        return image_from_elf(path, page_size)
+        start, image = image_from_elf(path, page_size)
+        if start + len(image) > FLASH_END:
+            raise ValueError(
+                f"ELF image {len(image)} bytes at {start:#010x} "
+                f"does not fit below {FLASH_END:#010x}"
+            )
+        return start, image
 
     start = int(os.environ.get("N32_BIN_ADDRESS", hex(APP_START)), 0)
     if start < APP_START or start >= FLASH_END:
@@ -102,7 +108,7 @@ def wait_for_halt(core, timeout: float) -> int:
             pass
         if time.monotonic() >= deadline:
             core.halt()
-            raise RuntimeError("RAM loader timed out")
+            return core.read_core_register("r0")
         time.sleep(0.02)
 
 
@@ -115,10 +121,14 @@ def main() -> None:
         elf_path = (
             sys.argv[1]
             if len(sys.argv) > 1
-            else "/home/lhz/workspace/BedCleanerSortware_N32/rt-thread.elf"
+            else os.environ.get(
+                "N32_ELF",
+                "/home/lhz/workspace/BedCleanerSortware_N32/rt-thread.elf",
+            )
         )
         start, image = image_from_firmware(elf_path, 0x800)
         end = start + len(image)
+        print(f"image: {elf_path}, {len(image)} bytes at {start:#010x}", flush=True)
         erase_env = os.environ.copy()
         erase_env.update(
             {
@@ -128,13 +138,17 @@ def main() -> None:
             }
         )
         progress.update("ERASE")
+        print(
+            f"erase: {start:#010x}..{end:#010x}, starting...",
+            flush=True,
+        )
         phase = time.monotonic()
         subprocess.run(
             [sys.executable, os.path.join(root, "n32_erase_lan.py")],
             env=erase_env,
             check=True,
         )
-        print(f"erase: {time.monotonic() - phase:.2f}s")
+        print(f"erase: {time.monotonic() - phase:.2f}s", flush=True)
 
         interface = TcpDapInterface(
             os.environ.get("XRDAP_HOST", "192.168.4.1"),

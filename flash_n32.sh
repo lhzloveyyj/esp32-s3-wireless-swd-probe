@@ -28,8 +28,14 @@ if [[ -z "$PYTHON_BIN" || ! -x "$PYTHON_BIN" ]]; then
 fi
 export N32_PYTHON="$PYTHON_BIN"
 
-if [[ "${N32_TRANSPORT:-lan}" == "lan" ]]; then
-    if ! ping -c 1 -W 1 192.168.4.1 >/dev/null 2>&1; then
+TRANSPORT="${N32_TRANSPORT:-lan}"
+if [[ "$TRANSPORT" == "lan" || "$TRANSPORT" == "usb" ]]; then
+    XRDAP_HOST="${XRDAP_HOST:-192.168.4.1}"
+    XRDAP_PORT="${XRDAP_PORT:-3241}"
+    export XRDAP_HOST XRDAP_PORT
+    if [[ "$TRANSPORT" == "lan" ]] &&
+        [[ "$XRDAP_HOST" == "192.168.4.1" ]] &&
+        ! ping -c 1 -W 1 "$XRDAP_HOST" >/dev/null 2>&1; then
         if command -v nmcli >/dev/null 2>&1; then
             wifi_dev="$(nmcli -t -f DEVICE,TYPE device status |
                 awk -F: '$2 == "wifi" { print $1; exit }')"
@@ -45,7 +51,7 @@ if [[ "${N32_TRANSPORT:-lan}" == "lan" ]]; then
     export N32_TARGET="$TARGET"
     export N32_SWD_SPEED="$SPEED"
     if [[ "${N32_FAST_FLASH:-1}" == "1" ]]; then
-        exec "$PYTHON_BIN" "$ROOT_DIR/n32_fast_flash.py"
+        exec "$PYTHON_BIN" "$ROOT_DIR/n32_fast_flash.py" "$ELF_FILE"
     fi
     exec "$PYTHON_BIN" "$ROOT_DIR/lan_flash_n32.py"
 fi
