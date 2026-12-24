@@ -88,6 +88,8 @@ constexpr int kNresetGpio = 40;
 constexpr bool kSerialLink = false;
 /// S2 板没有接无线串口 / The S2 board has no wireless UART wiring.
 constexpr bool kWirelessUartBridge = false;
+/// S2 板不使用 X1 的第二路数据串口 / The S2 board does not use the X1 second data UART.
+constexpr bool kUartDataBridge = false;
 /// 状态灯（WS2812，3.3 V 供电）数据脚 / Status light (WS2812, 3.3 V supply) data pin.
 constexpr int kStatusLedGpio = 17;
 /// Wi-Fi 清除按键（按下接地）/ Wi-Fi clear button (shorts to ground).
@@ -108,6 +110,9 @@ constexpr int kNresetGpio = -1;
 constexpr bool kSerialLink = false;
 /// Lite 板没有接无线串口 / The Lite board has no wireless UART wiring.
 constexpr bool kWirelessUartBridge = false;
+/// Lite 板不使用 X1 的第二路数据串口 / The Lite board does not use the X1 second data
+/// UART.
+constexpr bool kUartDataBridge = false;
 /// 状态灯（WS2812）数据脚 / Status light (WS2812) data pin.
 constexpr int kStatusLedGpio = 48;
 /// Wi-Fi 清除按键（按下接地）/ Wi-Fi clear button (shorts to ground).
@@ -126,8 +131,12 @@ constexpr int kNresetGpio = -1;
 /// 日志控制台已关闭 / Enable the serial DAP link (libxr Topic frames) on UART0, wired to
 /// the on-board USB-UART chip, so the system log console is disabled.
 constexpr bool kSerialLink = false;
-/// ESP UART1 <-> TCP 23 普通无线串口控制台 / Plain wireless UART console on TCP 23.
+/// X1 原 UART1 控制台改接 UART2，并保持 TCP 3335。
+/// The former UART1 console is wired to UART2 on X1 and remains available on TCP 3335.
 constexpr bool kWirelessUartBridge = true;
+/// X1 的原 USB 数据流改用 UART1 并对应 TCP 23。
+/// The former USB data stream uses UART1 on X1 and is exposed on TCP 23.
+constexpr bool kUartDataBridge = true;
 /// 当前板子不使用状态灯，释放 GPIO48。
 /// The current board has no status light; GPIO48 is left free.
 constexpr int kStatusLedGpio = -1;
@@ -216,19 +225,23 @@ constexpr uint32_t kConsoleBaud = 115200;
 /// 串口 DAP 任务优先级 / Serial DAP task priority.
 constexpr unsigned kSerialPriority = 12;
 
-/// 普通无线串口：UART1 TX=GPIO17、RX=GPIO18，921600 8N1，TCP 23。
-/// Plain wireless UART: UART1 TX=GPIO17, RX=GPIO18, 921600 8N1, TCP 23.
-constexpr int kWirelessUartPort = 1;
-constexpr int kWirelessUartTxGpio = 17;
-constexpr int kWirelessUartRxGpio = 18;
+/// X1 控制台串口：UART2，默认 TX=GPIO20、RX=GPIO19，921600 8N1，TCP 23。
+/// X1 console UART: UART2, default TX=GPIO20 and RX=GPIO19, 921600 8N1, TCP 23.
+constexpr int kWirelessUartPort = 2;
+constexpr int kWirelessUartTxGpio = CONFIG_XRDAP_X1_UART2_TX_GPIO;
+constexpr int kWirelessUartRxGpio = CONFIG_XRDAP_X1_UART2_RX_GPIO;
 constexpr uint32_t kWirelessUartBaud = 921600;
 constexpr uint16_t kWirelessUartTcpPort = 23;
+/// X1 数据串口：原 USB 数据流改接 UART1，默认 TX=GPIO18、RX=GPIO17，TCP 3335。
+/// X1 data UART: the former USB data stream now uses UART1, default TX=GPIO18,
+/// RX=GPIO17, TCP 3335.
+constexpr int kUartDataPort = 1;
+constexpr int kUartDataTxGpio = CONFIG_XRDAP_X1_UART1_DATA_TX_GPIO;
+constexpr int kUartDataRxGpio = CONFIG_XRDAP_X1_UART1_DATA_RX_GPIO;
+constexpr uint32_t kUartDataBaud = 921600;
+constexpr uint16_t kUartDataTcpPort = 3335;
 /// ESP 自身无线命令行端口 / ESP wireless command console port.
 constexpr uint16_t kNetworkConsoleTcpPort = 3334;
-/// N32 USB CDC 原始数据流端口 / N32 USB CDC raw data stream port.
-constexpr uint16_t kUsbDataTcpPort = 3335;
-/// N32 USB OTA 双向中继端口 / N32 USB OTA bidirectional relay port.
-constexpr uint16_t kUsbOtaTcpPort = 3336;
 
 /// 电压检测输入：GPIO8 对应 ESP32-S3 ADC1_CH7，经两个 10 kΩ 电阻 1:1 分压。
 /// Voltage-sense input: GPIO8 is ESP32-S3 ADC1_CH7, divided 1:1 by two 10 kΩ resistors.

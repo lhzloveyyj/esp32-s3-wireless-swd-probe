@@ -20,4 +20,32 @@ menu "XR-DAP"
             depends on IDF_TARGET_ESP32S2
     endchoice
 
+    config XRDAP_X1_UART2_TX_GPIO
+        int "X1 UART2 TX GPIO"
+        range 0 48
+        default 20
+        help
+            GPIO used for the X1 UART2 console channel TX signal.
+
+    config XRDAP_X1_UART2_RX_GPIO
+        int "X1 UART2 RX GPIO"
+        range 0 48
+        default 19
+        help
+            GPIO used for the X1 UART2 console channel RX signal.
+
+    config XRDAP_X1_UART1_DATA_TX_GPIO
+        int "X1 UART1 data TX GPIO"
+        range 0 48
+        default 18
+        help
+            GPIO used for the X1 UART1 data channel TX signal.
+
+    config XRDAP_X1_UART1_DATA_RX_GPIO
+        int "X1 UART1 data RX GPIO"
+        range 0 48
+        default 17
+        help
+            GPIO used for the X1 UART1 data channel RX signal.
+
 endmenu

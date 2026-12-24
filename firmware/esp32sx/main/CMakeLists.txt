@@ -1,7 +1,7 @@
 include("${CMAKE_CURRENT_LIST_DIR}/../../common/common.cmake")
 idf_component_register(SRCS "main.cpp" "hold_button.cpp" "status_led.cpp" "status_panel.cpp" "swd_fast.cpp"
                        "../../common/net/network_console.cpp"
-                       "../../common/net/usb_data_stream.cpp"
+                       "../../common/net/uart_data_stream.cpp"
                        "../../common/net/wireless_uart_bridge.cpp" ${XRDAP_COMMON_SRCS}
                        "lvgl_port.cpp"
                        "st7789_display.cpp"

@@ -37,7 +37,7 @@ class UiDashboard
   };
 
   static constexpr size_t kPageCount = static_cast<size_t>(Page::kCount);
-  static constexpr size_t kPortCount = 4;
+  static constexpr size_t kPortCount = 3;
   static constexpr size_t kClientCount = Config::kSoftApMaxClients;
   static constexpr size_t kPasswordLength = 8;
 

@@ -308,7 +308,8 @@ void WirelessUartTcpBridge::Run()
     vTaskDeleteWithCaps(nullptr);
     return;
   }
-  ESP_LOGI(kTag, "wireless UART ready: nc 192.168.4.1 %u", Config::kWirelessUartTcpPort);
+  ESP_LOGI(kTag, "wireless console UART ready: nc 192.168.4.1 %u",
+           Config::kWirelessUartTcpPort);
 
   for (;;)
   {

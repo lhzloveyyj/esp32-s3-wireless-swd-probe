@@ -31,6 +31,7 @@ class NetworkConsole
   bool HandleCommand(int fd, char* line);
   void PrintHelp(int fd);
   void PrintStatus(int fd);
+  void PrintData(int fd);
   void PrintMemory(int fd);
   void PrintTcpPorts(int fd);
   static void PrintPrompt(int fd);

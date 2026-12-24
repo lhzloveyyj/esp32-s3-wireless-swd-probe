@@ -49,8 +49,8 @@
 #include "swd_engine.hpp"
 #include "touch_cst816d.hpp"
 #include "uart_console.hpp"
+#include "uart_data_stream.hpp"
 #include "ui_dashboard.hpp"
-#include "usb_data_stream.hpp"
 #include "wireless_uart_bridge.hpp"
 #include "xrdap/probe/family.hpp"
 #include "xrdap/serial/serial_link.hpp"
@@ -334,8 +334,11 @@ extern "C" void app_main(void)
   }
   static NetworkConsole network_console(wifi_posted, &heap_report);
   (void)network_console.Start(0);
-  static UsbDataStream usb_data;
-  (void)usb_data.Start(0);
+  if constexpr (Config::kUartDataBridge)
+  {
+    static UartDataStream uart_data;
+    (void)uart_data.Start(Config::kSwdCore);
+  }
   static St7789Display lcd;
   (void)lcd.Start(0);
   static Cst816dTouch touch;

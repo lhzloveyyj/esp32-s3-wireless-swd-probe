@@ -72,17 +72,15 @@ struct LockStorageRequest
 
 QueueHandle_t lock_storage_queue = nullptr;
 
-constexpr const char* kPortTitles[4] = {
+constexpr const char* kPortTitles[3] = {
     "SWD / DAP",
-    "UART",
-    "USB DATA",
-    "USB OTA",
+    "UART1 DATA",
+    "UART2 CONSOLE",
 };
-constexpr const char* kPortValues[4] = {
+constexpr const char* kPortValues[3] = {
     "3241",
-    "23",
     "3335",
-    "3336",
+    "23",
 };
 
 bool ClientShouldBeRejected(const uint8_t mac[6])
@@ -635,14 +633,16 @@ void UiDashboard::BuildInterfacesPage()
 
   for (uint8_t index = 0; index < kPortCount; ++index)
   {
-    const int x = 9 + static_cast<int>(index % 2U) * 154;
+    const bool wide = (kPortCount % 2U != 0U) && index + 1U == kPortCount;
+    const int x = wide ? 9 : 9 + static_cast<int>(index % 2U) * 154;
     const int y = 49 + static_cast<int>(index / 2U) * 59;
-    AddBox(page, x, y, 148, 54, kTile, 11);
-    AddText(page, x + 12, y + 20, 112, kPortTitles[index], kSubtext,
+    const int width = wide ? 302 : 148;
+    AddBox(page, x, y, width, 54, kTile, 11);
+    AddText(page, x + 12, y + 20, width - 36, kPortTitles[index], kSubtext,
             &hz_font_inter_15);
-    AddText(page, x + 12, y + 46, 110, kPortValues[index], kForeground,
+    AddText(page, x + 12, y + 46, width - 38, kPortValues[index], kForeground,
             &hz_font_sg_24);
-    AddImage(page, UiAssets::kRight, x + 120, y + 18);
+    AddImage(page, UiAssets::kRight, x + width - 28, y + 18);
   }
 }
 
@@ -897,9 +897,11 @@ void UiDashboard::HandleTap(uint16_t x, uint16_t y)
       }
       for (uint8_t index = 0; index < kPortCount; ++index)
       {
-        const int left = 9 + static_cast<int>(index % 2U) * 154;
+        const bool wide = (kPortCount % 2U != 0U) && index + 1U == kPortCount;
+        const int left = wide ? 9 : 9 + static_cast<int>(index % 2U) * 154;
         const int top = 49 + static_cast<int>(index / 2U) * 59;
-        if (InRect(x, y, left, top, 148, 54))
+        const int width = wide ? 302 : 148;
+        if (InRect(x, y, left, top, width, 54))
         {
           ShowPort(index);
           break;

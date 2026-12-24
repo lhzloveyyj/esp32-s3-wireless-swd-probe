@@ -14,6 +14,7 @@
 #include "heap_report.hpp"
 #include "lwip/sockets.h"
 #include "probe_info.hpp"
+#include "uart_data_stream.hpp"
 #include "wifi_settings.hpp"
 
 namespace XrDap
@@ -158,6 +159,7 @@ void NetworkConsole::PrintHelp(int fd)
                 "命令:\r\n"
                 "  help                      显示命令\r\n"
                 "  status                    ESP、Wi-Fi、堆和运行时间\r\n"
+                "  data                      UART1 数据通道状态\r\n"
                 "  mem                       内部 SRAM 与 PSRAM\r\n"
                 "  tcp                       列出 TCP 端口\r\n"
                 "  heap                      堆和各任务栈剩余量\r\n"
@@ -190,6 +192,31 @@ void NetworkConsole::PrintStatus(int fd)
   (void)SendAll(fd, text);
 }
 
+void NetworkConsole::PrintData(int fd)
+{
+  const UartDataStatus status = GetUartDataStatus();
+  char text[640];
+  std::snprintf(
+      text, sizeof(text),
+      "UART1 data bridge: %s\r\n"
+      "UART1: TX=GPIO%d RX=GPIO%d @ %u bps\r\n"
+      "TCP: %u\r\n"
+      "Client: %s\r\n"
+      "UART1 -> TCP bytes: rx=%lu tx=%lu\r\n"
+      "TCP -> UART1 bytes: rx=%lu tx=%lu\r\n"
+      "UART1 error events: %lu\r\n",
+      !status.started ? "stopped" : (status.ready ? "ready" : "starting"),
+      Config::kUartDataTxGpio, Config::kUartDataRxGpio,
+      static_cast<unsigned>(Config::kUartDataBaud), Config::kUartDataTcpPort,
+      status.client_connected ? "connected" : "disconnected",
+      static_cast<unsigned long>(status.uart_rx_bytes),
+      static_cast<unsigned long>(status.tcp_tx_bytes),
+      static_cast<unsigned long>(status.tcp_rx_bytes),
+      static_cast<unsigned long>(status.uart_tx_bytes),
+      static_cast<unsigned long>(status.uart_error_events));
+  (void)SendAll(fd, text);
+}
+
 void NetworkConsole::PrintMemory(int fd)
 {
   char text[384];
@@ -217,13 +244,12 @@ void NetworkConsole::PrintTcpPorts(int fd)
   char text[320];
   std::snprintf(text, sizeof(text),
                 "TCP ports:\r\n"
-                "  %u  UART1 transparent console\r\n"
+                "  %u  UART1 raw data\r\n"
+                "  %u  UART2 transparent console\r\n"
                 "  %u  ESP wireless console\r\n"
-                "  %u  CMSIS-DAP over TCP\r\n"
-                "  %u  N32 USB CDC raw data\r\n"
-                "  %u  N32 USB OTA relay\r\n",
-                Config::kWirelessUartTcpPort, Config::kNetworkConsoleTcpPort,
-                Config::kTcpPort, Config::kUsbDataTcpPort, Config::kUsbOtaTcpPort);
+                "  %u  CMSIS-DAP over TCP\r\n",
+                Config::kUartDataTcpPort, Config::kWirelessUartTcpPort,
+                Config::kNetworkConsoleTcpPort, Config::kTcpPort);
   (void)SendAll(fd, text);
 }
 
@@ -242,6 +268,11 @@ bool NetworkConsole::HandleCommand(int fd, char* line)
   if (EqualsIgnoreCase(line, "status"))
   {
     PrintStatus(fd);
+    return true;
+  }
+  if (EqualsIgnoreCase(line, "data") || EqualsIgnoreCase(line, "uart2"))
+  {
+    PrintData(fd);
     return true;
   }
   if (EqualsIgnoreCase(line, "mem") || EqualsIgnoreCase(line, "free"))

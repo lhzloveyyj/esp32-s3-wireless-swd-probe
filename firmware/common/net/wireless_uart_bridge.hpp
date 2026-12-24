@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
-// UART1 <-> TCP 23 普通无线串口控制台。
+// X1 原 UART1 控制台改接 UART2，使用 TCP 3335。
 //
 // 数据保持透明：不解析命令、不回显、不插入欢迎文字。同一时间只服务一个 TCP
 // 客户端。TCP 客户端发来的 Telnet IAC 协商字节会被过滤，真数据原样写到 UART。
