@@ -13,12 +13,13 @@
 #include "esp_event.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
-#include "esp_netif.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/idf_additions.h"
+#include "freertos/queue.h"
 #include "freertos/task.h"
+#include "nvs.h"
 #include "n32_update_status.hpp"
 #include "probe_info.hpp"
 #include "st7789_display.hpp"
@@ -56,11 +57,20 @@ constexpr uint32_t kOrange = 0xFFB45F;
 constexpr uint32_t kRed = 0xE5485B;
 constexpr uint32_t kPhysicalFlashBytes = 16U * 1024U * 1024U;
 constexpr uint32_t kPartitionsEnd = 0x217000U;
-constexpr size_t kMaxBlockedClients = 8;
+portMUX_TYPE locked_client_lock = portMUX_INITIALIZER_UNLOCKED;
+uint8_t locked_client_mac[6] = {};
+bool locked_client_valid = false;
+constexpr char kLockNvsNamespace[] = "xrdap_lock";
+constexpr char kLockedMacKey[] = "locked_mac";
+constexpr uint32_t kLockStorageStack = 4096;
 
-portMUX_TYPE blocked_clients_lock = portMUX_INITIALIZER_UNLOCKED;
-uint8_t blocked_client_macs[kMaxBlockedClients][6] = {};
-size_t blocked_client_count = 0;
+struct LockStorageRequest
+{
+  uint8_t mac[6];
+  bool valid;
+};
+
+QueueHandle_t lock_storage_queue = nullptr;
 
 constexpr const char* kPortTitles[4] = {
     "SWD / DAP",
@@ -75,72 +85,118 @@ constexpr const char* kPortValues[4] = {
     "3336",
 };
 
-bool ClientIsBlocked(const uint8_t mac[6])
+bool ClientShouldBeRejected(const uint8_t mac[6])
 {
-  portENTER_CRITICAL(&blocked_clients_lock);
-  bool found = false;
-  for (size_t index = 0; index < blocked_client_count; ++index)
+  portENTER_CRITICAL(&locked_client_lock);
+  const bool reject =
+      locked_client_valid && std::memcmp(locked_client_mac, mac, 6) != 0;
+  portEXIT_CRITICAL(&locked_client_lock);
+  return reject;
+}
+
+void LockStorageTask(void*)
+{
+  LockStorageRequest request = {};
+  while (xQueueReceive(lock_storage_queue, &request, portMAX_DELAY) == pdTRUE)
   {
-    if (std::memcmp(blocked_client_macs[index], mac, 6) == 0)
+    nvs_handle_t handle = 0;
+    if (nvs_open(kLockNvsNamespace, NVS_READWRITE, &handle) != ESP_OK)
     {
-      found = true;
-      break;
+      continue;
     }
-  }
-  portEXIT_CRITICAL(&blocked_clients_lock);
-  return found;
-}
-
-void BlockClient(const uint8_t mac[6])
-{
-  portENTER_CRITICAL(&blocked_clients_lock);
-  bool exists = false;
-  for (size_t index = 0; index < blocked_client_count; ++index)
-  {
-    if (std::memcmp(blocked_client_macs[index], mac, 6) == 0)
+    if (request.valid)
     {
-      exists = true;
-      break;
+      (void)nvs_set_blob(handle, kLockedMacKey, request.mac, sizeof(request.mac));
     }
-  }
-  if (!exists && blocked_client_count < kMaxBlockedClients)
-  {
-    std::memcpy(blocked_client_macs[blocked_client_count], mac, 6);
-    ++blocked_client_count;
-  }
-  portEXIT_CRITICAL(&blocked_clients_lock);
-}
-
-void UnblockClient(size_t index)
-{
-  portENTER_CRITICAL(&blocked_clients_lock);
-  if (index < blocked_client_count)
-  {
-    for (size_t next = index + 1; next < blocked_client_count; ++next)
+    else
     {
-      std::memcpy(blocked_client_macs[next - 1], blocked_client_macs[next], 6);
+      (void)nvs_erase_key(handle, kLockedMacKey);
     }
-    --blocked_client_count;
+    (void)nvs_commit(handle);
+    nvs_close(handle);
   }
-  portEXIT_CRITICAL(&blocked_clients_lock);
+  vTaskDelete(nullptr);
 }
 
-size_t CopyBlockedClients(uint8_t output[kMaxBlockedClients][6])
+void QueueLockStorage(const uint8_t* mac, bool valid)
 {
-  portENTER_CRITICAL(&blocked_clients_lock);
-  const size_t count = blocked_client_count;
-  if (count != 0U)
+  if (lock_storage_queue == nullptr)
   {
-    std::memcpy(output, blocked_client_macs, count * 6U);
+    return;
   }
-  portEXIT_CRITICAL(&blocked_clients_lock);
-  return count;
+  LockStorageRequest request = {};
+  request.valid = valid;
+  if (valid)
+  {
+    std::memcpy(request.mac, mac, sizeof(request.mac));
+  }
+  (void)xQueueSend(lock_storage_queue, &request, pdMS_TO_TICKS(50));
 }
 
-void OnBlockedClientConnected(void*,
-                              esp_event_base_t event_base,
-                              int32_t event_id,
-                              void* event_data)
+bool ClientIsLocked(const uint8_t mac[6])
+{
+  portENTER_CRITICAL(&locked_client_lock);
+  const bool locked =
+      locked_client_valid && std::memcmp(locked_client_mac, mac, 6) == 0;
+  portEXIT_CRITICAL(&locked_client_lock);
+  return locked;
+}
+
+void LockClient(const uint8_t mac[6])
+{
+  portENTER_CRITICAL(&locked_client_lock);
+  std::memcpy(locked_client_mac, mac, 6);
+  locked_client_valid = true;
+  portEXIT_CRITICAL(&locked_client_lock);
+  QueueLockStorage(mac, true);
+}
+
+void UnlockClient()
+{
+  portENTER_CRITICAL(&locked_client_lock);
+  locked_client_valid = false;
+  std::memset(locked_client_mac, 0, sizeof(locked_client_mac));
+  portEXIT_CRITICAL(&locked_client_lock);
+  QueueLockStorage(nullptr, false);
+}
+
+void LoadLockedClient()
+{
+  nvs_handle_t handle = 0;
+  if (nvs_open(kLockNvsNamespace, NVS_READONLY, &handle) != ESP_OK)
+  {
+    return;
+  }
+  uint8_t mac[6] = {};
+  size_t size = sizeof(mac);
+  const esp_err_t result = nvs_get_blob(handle, kLockedMacKey, mac, &size);
+  nvs_close(handle);
+  if (result != ESP_OK || size != sizeof(mac))
+  {
+    return;
+  }
+  portENTER_CRITICAL(&locked_client_lock);
+  std::memcpy(locked_client_mac, mac, sizeof(mac));
+  locked_client_valid = true;
+  portEXIT_CRITICAL(&locked_client_lock);
+}
+
+bool CopyLockedClient(uint8_t output[6])
+{
+  portENTER_CRITICAL(&locked_client_lock);
+  const bool valid = locked_client_valid;
+  if (valid)
+  {
+    std::memcpy(output, locked_client_mac, 6);
+  }
+  portEXIT_CRITICAL(&locked_client_lock);
+  return valid;
+}
+
+void OnClientConnected(void*,
+                       esp_event_base_t event_base,
+                       int32_t event_id,
+                       void* event_data)
 {
   if (event_base != WIFI_EVENT ||
       event_id != WIFI_EVENT_AP_STACONNECTED ||
@@ -150,9 +206,30 @@ void OnBlockedClientConnected(void*,
   }
   const auto* event =
       static_cast<const wifi_event_ap_staconnected_t*>(event_data);
-  if (ClientIsBlocked(event->mac))
+  if (ClientShouldBeRejected(event->mac))
   {
     (void)esp_wifi_deauth_sta(event->aid);
+  }
+}
+
+void RejectUnlockedClients()
+{
+  wifi_sta_list_t clients{};
+  if (esp_wifi_ap_get_sta_list(&clients) != ESP_OK)
+  {
+    return;
+  }
+  for (uint8_t index = 0; index < clients.num; ++index)
+  {
+    if (!ClientShouldBeRejected(clients.sta[index].mac))
+    {
+      continue;
+    }
+    uint16_t aid = 0;
+    if (esp_wifi_ap_get_sta_aid(clients.sta[index].mac, &aid) == ESP_OK)
+    {
+      (void)esp_wifi_deauth_sta(aid);
+    }
   }
 }
 
@@ -325,10 +402,18 @@ bool UiDashboard::Start(int core)
   {
     return true;
   }
+  LoadLockedClient();
+  lock_storage_queue = xQueueCreate(4, sizeof(LockStorageRequest));
+  if (lock_storage_queue != nullptr)
+  {
+    (void)xTaskCreate(LockStorageTask, "lock_nvs", kLockStorageStack, nullptr, 3,
+                      nullptr);
+  }
+  RejectUnlockedClients();
   started_ = true;
   core_ = core;
   (void)esp_event_handler_register(WIFI_EVENT, WIFI_EVENT_AP_STACONNECTED,
-                                   &OnBlockedClientConnected, nullptr);
+                                   &OnClientConnected, nullptr);
   return xTaskCreatePinnedToCoreWithCaps(
              &UiDashboard::TaskEntry, "ui", kStackSize, this, kPriority, nullptr, core,
              MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) == pdPASS;
@@ -458,7 +543,7 @@ void UiDashboard::BuildNetworkPage()
   AddBox(page, 164, 112, 147, 52, kTile, 13);
   network_clients_label_ =
       AddText(page, 176, 145, 108, "客户端 0", kForeground,
-              &hz_font_cjk_17);
+              &hz_font_cjk_20);
   AddImage(page, UiAssets::kRight, 286, 128);
 }
 
@@ -494,7 +579,7 @@ void UiDashboard::BuildClientsPage()
   clients_title_label_ =
       AddBackHeader(page, "客户端", &hz_font_cjk_20);
   clients_count_label_ =
-      AddText(page, 178, 31, 124, "已阻止 0", kSubtext, &hz_font_cjk_17,
+      AddText(page, 178, 31, 124, "未锁定", kSubtext, &hz_font_cjk_20,
               LV_TEXT_ALIGN_RIGHT);
 
   clients_empty_label_ =
@@ -503,24 +588,18 @@ void UiDashboard::BuildClientsPage()
 
   for (size_t index = 0; index < kClientCount; ++index)
   {
-    const int y = 49 + static_cast<int>(index) * 29;
-    client_row_boxes_[index] = AddBox(page, 9, y, 302, 25, kTile, 8);
-    client_ip_labels_[index] =
-        AddText(page, 18, y + 18, 86, "", kForeground, &hz_font_sg_17);
+    const int y = 45 + static_cast<int>(index) * 30;
+    client_row_boxes_[index] = AddBox(page, 9, y, 302, 30, kTile, 9);
     client_mac_labels_[index] =
-        AddText(page, 106, y + 18, 68, "", kSubtext, &hz_font_sg_17);
-    client_rssi_labels_[index] =
-        AddText(page, 176, y + 18, 44, "", kForeground, &hz_font_sg_17,
-                LV_TEXT_ALIGN_RIGHT);
+        AddText(page, 18, y + 24, 190, "", kForeground, &hz_font_sg_32,
+                LV_TEXT_ALIGN_CENTER);
     client_action_boxes_[index] =
-        AddBox(page, 228, y, 74, 25, kLine, 8);
+        AddBox(page, 214, y, 88, 30, kLine, 9);
     client_action_labels_[index] =
-        AddText(page, 228, y + 18, 74, "断开", kRed, &hz_font_cjk_17,
+        AddText(page, 214, y + 22, 88, "锁定", kRed, &hz_font_cjk_20,
                 LV_TEXT_ALIGN_CENTER);
     lv_obj_set_hidden(client_row_boxes_[index], true);
-    lv_obj_set_hidden(client_ip_labels_[index], true);
     lv_obj_set_hidden(client_mac_labels_[index], true);
-    lv_obj_set_hidden(client_rssi_labels_[index], true);
     lv_obj_set_hidden(client_action_boxes_[index], true);
     lv_obj_set_hidden(client_action_labels_[index], true);
   }
@@ -530,19 +609,19 @@ void UiDashboard::BuildClientConfirmPage()
 {
   lv_obj_t* page = AddPage();
   pages_[static_cast<size_t>(Page::kClientConfirm)] = page;
-  AddBackHeader(page, "断开客户端", &hz_font_cjk_20);
+  AddBackHeader(page, "锁定客户端", &hz_font_cjk_20);
 
   client_confirm_mac_label_ =
       AddText(page, 17, 82, 286, "MAC --:--:--", kForeground,
-              &hz_font_sg_17);
-  AddText(page, 17, 112, 286, "断开并阻止重连", kOrange,
-          &hz_font_cjk_17);
+              &hz_font_sg_20);
+  AddText(page, 17, 112, 286, "只允许该设备连接", kOrange,
+          &hz_font_cjk_20);
 
   AddBox(page, 20, 125, 128, 37, kTile, 10);
-  AddText(page, 20, 150, 128, "取消", kForeground, &hz_font_cjk_17,
+  AddText(page, 20, 150, 128, "取消", kForeground, &hz_font_cjk_20,
           LV_TEXT_ALIGN_CENTER);
   AddBox(page, 172, 125, 128, 37, kTile, 10);
-  AddText(page, 172, 150, 128, "断开", kRed, &hz_font_cjk_17,
+  AddText(page, 172, 150, 128, "锁定", kRed, &hz_font_cjk_20,
           LV_TEXT_ALIGN_CENTER);
 }
 
@@ -794,7 +873,7 @@ void UiDashboard::HandleTap(uint16_t x, uint16_t y)
       }
       else if (InRect(x, y, 164, 112, 147, 52))
       {
-        clients_show_blocked_ = false;
+        clients_show_locked_ = false;
         ShowPage(Page::kClients);
       }
       break;
@@ -850,31 +929,38 @@ void UiDashboard::HandleTap(uint16_t x, uint16_t y)
       }
       if (InRect(x, y, 166, 0, 146, 48))
       {
-        clients_show_blocked_ = !clients_show_blocked_;
+        clients_show_locked_ = !clients_show_locked_;
         UpdateData();
         break;
       }
       for (size_t index = 0; index < kClientCount; ++index)
       {
-        if (clients_show_blocked_)
+        if (clients_show_locked_)
         {
-          const int row_top = 49 + static_cast<int>(index) * 29;
-          if (InRect(x, y, 9, row_top, 302, 25))
+          const int row_top = 45 + static_cast<int>(index) * 30;
+          if (InRect(x, y, 9, row_top, 302, 30))
           {
-            UnblockClient(index);
-            clients_show_blocked_ = false;
+            UnlockClient();
+            clients_show_locked_ = false;
             UpdateData();
             break;
           }
           continue;
         }
-        const int top = 49 + static_cast<int>(index) * 29;
-        if (!InRect(x, y, 228, top, 74, 25))
+        const int top = 45 + static_cast<int>(index) * 30;
+        if (!InRect(x, y, 214, top, 88, 30))
         {
           continue;
         }
         if (index >= active_client_count_)
         {
+          break;
+        }
+        if (ClientIsLocked(active_client_macs_[index]))
+        {
+          UnlockClient();
+          clients_show_locked_ = false;
+          UpdateData();
           break;
         }
         std::memcpy(client_confirm_mac_, active_client_macs_[index], 6);
@@ -894,20 +980,16 @@ void UiDashboard::HandleTap(uint16_t x, uint16_t y)
       if (InRect(x, y, 0, 0, 52, 48) ||
           InRect(x, y, 20, 125, 128, 37))
       {
-        clients_show_blocked_ = false;
+        clients_show_locked_ = false;
         ShowPage(Page::kClients);
         break;
       }
       if (InRect(x, y, 172, 125, 128, 37) && client_confirm_valid_)
       {
-        BlockClient(client_confirm_mac_);
-        uint16_t aid = 0;
-        if (esp_wifi_ap_get_sta_aid(client_confirm_mac_, &aid) == ESP_OK)
-        {
-          (void)esp_wifi_deauth_sta(aid);
-        }
+        LockClient(client_confirm_mac_);
+        RejectUnlockedClients();
         client_confirm_valid_ = false;
-        clients_show_blocked_ = true;
+        clients_show_locked_ = true;
         UpdateData();
         ShowPage(Page::kClients);
       }
@@ -947,66 +1029,47 @@ void UiDashboard::UpdateData()
                   static_cast<unsigned>(client_count));
     lv_label_set_text(network_clients_label_, text);
   }
-  esp_netif_pair_mac_ip_t pairs[kClientCount] = {};
-  for (size_t index = 0; index < client_count; ++index)
-  {
-    std::copy_n(clients.sta[index].mac, 6, pairs[index].mac);
-  }
-  esp_netif_t* ap_netif =
-      esp_netif_get_handle_from_ifkey("WIFI_AP_DEF");
-  if (ap_netif != nullptr && client_count != 0U)
-  {
-    (void)esp_netif_dhcps_get_clients_by_mac(
-        ap_netif, static_cast<int>(client_count), pairs);
-  }
-
-  uint8_t blocked_macs[kMaxBlockedClients][6] = {};
-  const size_t blocked_count = CopyBlockedClients(blocked_macs);
+  uint8_t locked_mac[6] = {};
+  const bool locked_valid = CopyLockedClient(locked_mac);
   const size_t visible_count =
-      clients_show_blocked_ ? std::min(blocked_count, kClientCount) : client_count;
+      clients_show_locked_ ? (locked_valid ? 1U : 0U) : client_count;
 
   if (clients_title_label_ != nullptr)
   {
-    if (clients_show_blocked_)
+    if (clients_show_locked_)
     {
-      std::snprintf(text, sizeof(text), "已阻止 %u",
-                    static_cast<unsigned>(blocked_count));
+      lv_label_set_text(clients_title_label_, "已锁定");
     }
     else
     {
       std::snprintf(text, sizeof(text), "客户端 %u",
                     static_cast<unsigned>(client_count));
+      lv_label_set_text(clients_title_label_, text);
     }
-    lv_label_set_text(clients_title_label_, text);
   }
   if (clients_count_label_ != nullptr)
   {
-    if (clients_show_blocked_)
+    if (clients_show_locked_)
     {
       lv_label_set_text(clients_count_label_, "返回");
     }
     else
     {
-      std::snprintf(text, sizeof(text), "已阻止 %u",
-                    static_cast<unsigned>(blocked_count));
-      lv_label_set_text(clients_count_label_, text);
+      lv_label_set_text(clients_count_label_,
+                        locked_valid ? "已锁定" : "未锁定");
     }
   }
   if (clients_empty_label_ != nullptr)
   {
     lv_label_set_text(clients_empty_label_,
-                      clients_show_blocked_ ? "暂无阻止" : "暂无客户端");
+                      clients_show_locked_ ? "未锁定" : "暂无客户端");
     lv_obj_set_hidden(clients_empty_label_, visible_count != 0U);
   }
   for (size_t index = 0; index < kClientCount; ++index)
   {
     const bool visible = index < visible_count;
     lv_obj_set_hidden(client_row_boxes_[index], !visible);
-    lv_obj_set_hidden(client_ip_labels_[index], !visible);
-    lv_obj_set_hidden(client_mac_labels_[index],
-                      !visible || clients_show_blocked_);
-    lv_obj_set_hidden(client_rssi_labels_[index],
-                      !visible || clients_show_blocked_);
+    lv_obj_set_hidden(client_mac_labels_[index], !visible);
     lv_obj_set_hidden(client_action_boxes_[index], !visible);
     lv_obj_set_hidden(client_action_labels_[index], !visible);
     if (!visible)
@@ -1014,37 +1077,33 @@ void UiDashboard::UpdateData()
       continue;
     }
 
-    if (clients_show_blocked_)
+    if (clients_show_locked_)
     {
-      const uint8_t* mac = blocked_macs[index];
-      lv_obj_set_x(client_ip_labels_[index], 18);
-      lv_obj_set_width(client_ip_labels_[index], 205);
-      std::snprintf(text, sizeof(text), "%02X:%02X:%02X:%02X:%02X:%02X",
-                    mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
-      lv_label_set_text(client_ip_labels_[index], text);
-      lv_label_set_text(client_action_labels_[index], "恢复");
+      std::snprintf(text, sizeof(text), "%02X:%02X",
+                    locked_mac[4], locked_mac[5]);
+      lv_label_set_text(client_mac_labels_[index], text);
+      lv_label_set_text(client_action_labels_[index], "解锁");
       lv_obj_set_style_text_color(client_action_labels_[index],
                                   lv_color_hex(kMint), 0);
     }
     else
     {
-      lv_obj_set_x(client_ip_labels_[index], 18);
-      lv_obj_set_width(client_ip_labels_[index], 86);
-      char ip_text[16] = {};
-      (void)esp_ip4addr_ntoa(&pairs[index].ip, ip_text, sizeof(ip_text));
-      lv_label_set_text(client_ip_labels_[index], ip_text);
-
       const uint8_t* mac = clients.sta[index].mac;
-      std::snprintf(text, sizeof(text), "%02X:%02X:%02X", mac[3], mac[4],
-                    mac[5]);
+      std::snprintf(text, sizeof(text), "%02X:%02X", mac[4], mac[5]);
       lv_label_set_text(client_mac_labels_[index], text);
 
-      std::snprintf(text, sizeof(text), "%d",
-                    static_cast<int>(clients.sta[index].rssi));
-      lv_label_set_text(client_rssi_labels_[index], text);
-      lv_label_set_text(client_action_labels_[index], "断开");
-      lv_obj_set_style_text_color(client_action_labels_[index],
-                                  lv_color_hex(kRed), 0);
+      if (ClientIsLocked(mac))
+      {
+        lv_label_set_text(client_action_labels_[index], "解锁");
+        lv_obj_set_style_text_color(client_action_labels_[index],
+                                    lv_color_hex(kMint), 0);
+      }
+      else
+      {
+        lv_label_set_text(client_action_labels_[index], "锁定");
+        lv_obj_set_style_text_color(client_action_labels_[index],
+                                    lv_color_hex(kRed), 0);
+      }
     }
   }
 

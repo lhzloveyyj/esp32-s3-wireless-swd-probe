@@ -136,9 +136,7 @@ class UiDashboard
   lv_obj_t* clients_count_label_ = nullptr;
   lv_obj_t* clients_empty_label_ = nullptr;
   lv_obj_t* client_row_boxes_[kClientCount] = {};
-  lv_obj_t* client_ip_labels_[kClientCount] = {};
   lv_obj_t* client_mac_labels_[kClientCount] = {};
-  lv_obj_t* client_rssi_labels_[kClientCount] = {};
   lv_obj_t* client_action_boxes_[kClientCount] = {};
   lv_obj_t* client_action_labels_[kClientCount] = {};
   lv_obj_t* client_confirm_mac_label_ = nullptr;
@@ -146,7 +144,7 @@ class UiDashboard
   uint8_t active_client_macs_[kClientCount][6] = {};
   size_t active_client_count_ = 0;
   bool client_confirm_valid_ = false;
-  bool clients_show_blocked_ = false;
+  bool clients_show_locked_ = false;
 
   lv_timer_t* data_timer_ = nullptr;
   lv_timer_t* update_timer_ = nullptr;
