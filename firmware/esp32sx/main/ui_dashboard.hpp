@@ -27,6 +27,7 @@ class UiDashboard
     kHome,
     kNetwork,
     kPassword,
+    kClients,
     kInterfaces,
     kPort,
     kMemory,
@@ -36,6 +37,7 @@ class UiDashboard
 
   static constexpr size_t kPageCount = static_cast<size_t>(Page::kCount);
   static constexpr size_t kPortCount = 4;
+  static constexpr size_t kClientCount = Config::kSoftApMaxClients;
   static constexpr size_t kPasswordLength = 8;
 
   static void TaskEntry(void* arg);
@@ -54,6 +56,7 @@ class UiDashboard
   void BuildHomePage();
   void BuildNetworkPage();
   void BuildPasswordPage();
+  void BuildClientsPage();
   void BuildInterfacesPage();
   void BuildPortPage();
   void BuildMemoryPage();
@@ -92,6 +95,7 @@ class UiDashboard
   bool password_visible_ = false;
   uint32_t password_hide_at_ms_ = 0;
   bool flash_result_pending_ = false;
+  bool flash_result_handled_ = false;
   uint32_t flash_release_ms_ = 0;
   uint32_t update_generation_ = 0;
 
@@ -124,6 +128,14 @@ class UiDashboard
   lv_obj_t* flash_arc_ = nullptr;
   lv_obj_t* flash_check_ = nullptr;
   uint32_t flash_indicator_color_ = 0;
+
+  lv_obj_t* network_clients_label_ = nullptr;
+  lv_obj_t* clients_count_label_ = nullptr;
+  lv_obj_t* clients_empty_label_ = nullptr;
+  lv_obj_t* client_row_boxes_[kClientCount] = {};
+  lv_obj_t* client_ip_labels_[kClientCount] = {};
+  lv_obj_t* client_mac_labels_[kClientCount] = {};
+  lv_obj_t* client_rssi_labels_[kClientCount] = {};
 
   lv_timer_t* data_timer_ = nullptr;
   lv_timer_t* update_timer_ = nullptr;

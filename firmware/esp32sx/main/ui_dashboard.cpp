@@ -11,6 +11,7 @@
 #include "esp_adc/adc_oneshot.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_netif.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
@@ -306,6 +307,7 @@ void UiDashboard::BuildUi()
   BuildHomePage();
   BuildNetworkPage();
   BuildPasswordPage();
+  BuildClientsPage();
   BuildInterfacesPage();
   BuildPortPage();
   BuildMemoryPage();
@@ -357,13 +359,16 @@ void UiDashboard::BuildNetworkPage()
   AddText(page, 15, 93, 0, "192.168.4.1", kForeground, &hz_font_sg_42);
   AddImage(page, UiAssets::kWifi, 255, 55, 45, 45);
 
-  AddBox(page, 9, 112, 302, 52, kTile, 13);
-  AddText(page, 22, 145, 0, ProbeAccessPointSsid(), kForeground,
+  AddBox(page, 9, 112, 147, 52, kTile, 13);
+  AddText(page, 20, 145, 108, ProbeAccessPointSsid(), kForeground,
           &hz_font_sg_20);
-  AddImage(page, UiAssets::kKey, 218, 127);
-  AddText(page, 228, 144, 50, "密码", kMint, &hz_font_cjk_17,
-          LV_TEXT_ALIGN_RIGHT);
-  AddImage(page, UiAssets::kRight, 282, 128);
+  AddImage(page, UiAssets::kRight, 130, 128);
+
+  AddBox(page, 164, 112, 147, 52, kTile, 13);
+  network_clients_label_ =
+      AddText(page, 176, 145, 108, "客户端 0", kForeground,
+              &hz_font_cjk_17);
+  AddImage(page, UiAssets::kRight, 286, 128);
 }
 
 void UiDashboard::BuildPasswordPage()
@@ -389,6 +394,37 @@ void UiDashboard::BuildPasswordPage()
   eye_icon_ = AddImage(page, UiAssets::kEye, 264, 120);
   eye_off_icon_ = AddImage(page, UiAssets::kHide, 264, 120);
   lv_obj_set_hidden(eye_off_icon_, true);
+}
+
+void UiDashboard::BuildClientsPage()
+{
+  lv_obj_t* page = AddPage();
+  pages_[static_cast<size_t>(Page::kClients)] = page;
+  AddBackHeader(page, "已连接客户端", &hz_font_cjk_20);
+  clients_count_label_ =
+      AddText(page, 222, 31, 82, "0 / 4", kSubtext, &hz_font_sg_17,
+              LV_TEXT_ALIGN_RIGHT);
+
+  clients_empty_label_ =
+      AddText(page, 9, 92, 302, "暂无客户端", kSubtext, &hz_font_cjk_20,
+              LV_TEXT_ALIGN_CENTER);
+
+  for (size_t index = 0; index < kClientCount; ++index)
+  {
+    const int y = 49 + static_cast<int>(index) * 29;
+    client_row_boxes_[index] = AddBox(page, 9, y, 302, 25, kTile, 8);
+    client_ip_labels_[index] =
+        AddText(page, 18, y + 18, 112, "", kForeground, &hz_font_sg_17);
+    client_mac_labels_[index] =
+        AddText(page, 145, y + 18, 72, "", kSubtext, &hz_font_sg_17);
+    client_rssi_labels_[index] =
+        AddText(page, 221, y + 18, 80, "", kForeground, &hz_font_sg_17,
+                LV_TEXT_ALIGN_RIGHT);
+    lv_obj_set_hidden(client_row_boxes_[index], true);
+    lv_obj_set_hidden(client_ip_labels_[index], true);
+    lv_obj_set_hidden(client_mac_labels_[index], true);
+    lv_obj_set_hidden(client_rssi_labels_[index], true);
+  }
 }
 
 void UiDashboard::BuildInterfacesPage()
@@ -633,9 +669,13 @@ void UiDashboard::HandleTap(uint16_t x, uint16_t y)
       {
         ShowPage(Page::kHome);
       }
-      else if (InRect(x, y, 9, 112, 302, 52))
+      else if (InRect(x, y, 9, 112, 147, 52))
       {
         ShowPage(Page::kPassword);
+      }
+      else if (InRect(x, y, 164, 112, 147, 52))
+      {
+        ShowPage(Page::kClients);
       }
       break;
 
@@ -682,6 +722,13 @@ void UiDashboard::HandleTap(uint16_t x, uint16_t y)
       }
       break;
 
+    case Page::kClients:
+      if (InRect(x, y, 0, 0, 52, 48))
+      {
+        ShowPage(Page::kNetwork);
+      }
+      break;
+
     case Page::kFlash:
     case Page::kCount:
       break;
@@ -701,8 +748,66 @@ void UiDashboard::UpdateData()
   {
     clients.num = 0;
   }
-  std::snprintf(text, sizeof(text), "%u 台", clients.num);
+  const size_t client_count =
+      std::min<size_t>(clients.num, kClientCount);
+  std::snprintf(text, sizeof(text), "%u 台", static_cast<unsigned>(client_count));
   lv_label_set_text(clients_label_, text);
+  if (network_clients_label_ != nullptr)
+  {
+    std::snprintf(text, sizeof(text), "客户端 %u",
+                  static_cast<unsigned>(client_count));
+    lv_label_set_text(network_clients_label_, text);
+  }
+  if (clients_count_label_ != nullptr)
+  {
+    std::snprintf(text, sizeof(text), "%u / %u",
+                  static_cast<unsigned>(client_count),
+                  static_cast<unsigned>(kClientCount));
+    lv_label_set_text(clients_count_label_, text);
+  }
+
+  esp_netif_pair_mac_ip_t pairs[kClientCount] = {};
+  for (size_t index = 0; index < client_count; ++index)
+  {
+    std::copy_n(clients.sta[index].mac, 6, pairs[index].mac);
+  }
+  esp_netif_t* ap_netif =
+      esp_netif_get_handle_from_ifkey("WIFI_AP_DEF");
+  if (ap_netif != nullptr && client_count != 0U)
+  {
+    (void)esp_netif_dhcps_get_clients_by_mac(
+        ap_netif, static_cast<int>(client_count), pairs);
+  }
+
+  if (clients_empty_label_ != nullptr)
+  {
+    lv_obj_set_hidden(clients_empty_label_, client_count != 0U);
+  }
+  for (size_t index = 0; index < kClientCount; ++index)
+  {
+    const bool visible = index < client_count;
+    lv_obj_set_hidden(client_row_boxes_[index], !visible);
+    lv_obj_set_hidden(client_ip_labels_[index], !visible);
+    lv_obj_set_hidden(client_mac_labels_[index], !visible);
+    lv_obj_set_hidden(client_rssi_labels_[index], !visible);
+    if (!visible)
+    {
+      continue;
+    }
+
+    char ip_text[16] = {};
+    (void)esp_ip4addr_ntoa(&pairs[index].ip, ip_text, sizeof(ip_text));
+    lv_label_set_text(client_ip_labels_[index], ip_text);
+
+    const uint8_t* mac = clients.sta[index].mac;
+    std::snprintf(text, sizeof(text), "%02X:%02X:%02X", mac[3], mac[4],
+                  mac[5]);
+    lv_label_set_text(client_mac_labels_[index], text);
+
+    std::snprintf(text, sizeof(text), "%d dBm",
+                  static_cast<int>(clients.sta[index].rssi));
+    lv_label_set_text(client_rssi_labels_[index], text);
+  }
 
   const uint32_t voltage_mv = ReadVoltageMillivolts();
   if (voltage_mv == 0)
@@ -747,6 +852,7 @@ void UiDashboard::UpdateFirmwarePage()
     }
     update_generation_ = status.generation;
     flash_result_pending_ = false;
+    flash_result_handled_ = false;
     flash_release_ms_ = 0;
     ShowPage(Page::kFlash);
   }
@@ -849,16 +955,20 @@ void UiDashboard::UpdateFirmwarePage()
   if (status.active)
   {
     flash_result_pending_ = false;
+    flash_result_handled_ = false;
     flash_release_ms_ = 0;
   }
-  else if (!flash_result_pending_)
+  else if (!flash_result_handled_ &&
+           !flash_result_pending_)
   {
     flash_result_pending_ = true;
     flash_release_ms_ = TickMs() + kFlashResultHoldMs;
   }
-  else if (static_cast<int32_t>(TickMs() - flash_release_ms_) >= 0)
+  else if (!flash_result_handled_ &&
+           static_cast<int32_t>(TickMs() - flash_release_ms_) >= 0)
   {
     flash_result_pending_ = false;
+    flash_result_handled_ = true;
     flash_release_ms_ = 0;
     ShowPage(flash_return_page_);
   }
@@ -884,6 +994,8 @@ UiDashboard::Page UiDashboard::ParentPage(Page page)
   switch (page)
   {
     case Page::kPassword:
+      return Page::kNetwork;
+    case Page::kClients:
       return Page::kNetwork;
     case Page::kPort:
       return Page::kInterfaces;
