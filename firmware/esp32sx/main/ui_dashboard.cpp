@@ -774,7 +774,28 @@ void UiDashboard::UpdateFirmwarePage()
   }
   else
   {
-    lv_label_set_text(flash_status_label_, "正在烧录");
+    const char* phase_text = "正在烧录";
+    switch (status.phase)
+    {
+      case UpdatePhase::kPreparing:
+        phase_text = "正在准备";
+        break;
+      case UpdatePhase::kErasing:
+        phase_text = "正在擦除";
+        break;
+      case UpdatePhase::kVerifying:
+        phase_text = "正在校验";
+        break;
+      case UpdatePhase::kRebooting:
+        phase_text = "正在重启";
+        break;
+      case UpdatePhase::kInstalling:
+        phase_text = "正在安装";
+        break;
+      default:
+        break;
+    }
+    lv_label_set_text(flash_status_label_, phase_text);
   }
   lv_obj_set_style_text_color(flash_status_label_, lv_color_hex(color), 0);
 

@@ -137,7 +137,7 @@ def main() -> None:
                 "N32_SWD_SPEED": os.environ.get("N32_SWD_SPEED", "750k"),
             }
         )
-        progress.update("ERASE")
+        progress.update("ERASE", 0, len(image))
         print(
             f"erase: {start:#010x}..{end:#010x}, starting...",
             flush=True,

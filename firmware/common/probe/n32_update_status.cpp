@@ -26,6 +26,7 @@ constexpr uint32_t kReceiverStack = 4096;
 constexpr unsigned kReceiverPriority = 4;
 constexpr uint32_t kReportTimeoutMs = 15000;
 constexpr uint32_t kOtaInstallTimeoutMs = 45000;
+constexpr uint32_t kEraseBytesPerSecond = 19000;
 
 std::atomic<bool> s_receiver_started{false};
 std::atomic<bool> s_has_status{false};
@@ -38,6 +39,7 @@ std::atomic<uint8_t> s_percent{0};
 std::atomic<uint32_t> s_done{0};
 std::atomic<uint32_t> s_total{0};
 std::atomic<uint32_t> s_last_report_ms{0};
+std::atomic<uint32_t> s_phase_start_ms{0};
 std::atomic<uint32_t> s_install_start_ms{0};
 std::atomic<uint32_t> s_install_expected_ms{0};
 std::atomic<bool> s_install_timing{false};
@@ -45,6 +47,17 @@ std::atomic<bool> s_install_timing{false};
 uint32_t NowMs()
 {
   return static_cast<uint32_t>(esp_timer_get_time() / 1000);
+}
+
+uint32_t EstimatedEraseMs(uint32_t total)
+{
+  if (total == 0U)
+  {
+    return 21000U;
+  }
+  const uint32_t seconds =
+      (total + kEraseBytesPerSecond - 1U) / kEraseBytesPerSecond;
+  return std::max<uint32_t>(1000U, seconds * 1000U);
 }
 
 bool TokenToMode(const char* text, UpdateMode& mode)
@@ -218,6 +231,7 @@ void N32UpdateStatus::Begin(UpdateMode mode, UpdatePhase phase, uint32_t total)
   s_generation.fetch_add(1U, std::memory_order_relaxed);
   s_mode.store(mode, std::memory_order_relaxed);
   s_phase.store(phase, std::memory_order_relaxed);
+  s_phase_start_ms.store(NowMs(), std::memory_order_relaxed);
   s_percent.store(0U, std::memory_order_relaxed);
   s_done.store(0U, std::memory_order_relaxed);
   s_total.store(total, std::memory_order_relaxed);
@@ -230,6 +244,10 @@ void N32UpdateStatus::Begin(UpdateMode mode, UpdatePhase phase, uint32_t total)
 void N32UpdateStatus::Set(UpdatePhase phase, uint8_t percent, uint32_t done,
                           uint32_t total)
 {
+  if (s_phase.load(std::memory_order_relaxed) != phase)
+  {
+    s_phase_start_ms.store(NowMs(), std::memory_order_relaxed);
+  }
   s_phase.store(phase, std::memory_order_relaxed);
   s_percent.store(percent, std::memory_order_relaxed);
   s_done.store(done, std::memory_order_relaxed);
@@ -309,6 +327,23 @@ N32UpdateSnapshot N32UpdateStatus::Get()
         expected == 0U ? 0U : std::min<uint32_t>(100U, elapsed * 100U / expected));
     snapshot.done = std::min(elapsed, expected);
     snapshot.total = expected;
+  }
+  else if (snapshot.active && snapshot.phase == UpdatePhase::kErasing)
+  {
+    const uint32_t elapsed =
+        NowMs() - s_phase_start_ms.load(std::memory_order_relaxed);
+    const uint32_t expected = EstimatedEraseMs(snapshot.total);
+    const uint8_t estimated_percent = static_cast<uint8_t>(
+        std::min<uint32_t>(99U, elapsed * 100U / expected));
+    snapshot.percent = std::max(snapshot.percent, estimated_percent);
+    if (snapshot.total != 0U)
+    {
+      const uint32_t estimated_done = static_cast<uint32_t>(
+          std::min<uint64_t>(snapshot.total,
+                             static_cast<uint64_t>(elapsed) * snapshot.total /
+                                 expected));
+      snapshot.done = std::max(snapshot.done, estimated_done);
+    }
   }
   return snapshot;
 }
