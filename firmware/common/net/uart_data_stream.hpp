@@ -55,6 +55,8 @@ class UartDataStream
   void Run();
   /// N32 OTA 端口 3336 的 accept/互斥接管循环。
   void RunOta();
+  /// 第二阶段满 30 秒仍未收到遥测时，按固定时长进入完成页。
+  void FinishTimedOtaInstall();
   /// @param data_channel true=3335 数据会话，false=3336 N32 OTA 会话。
   void RunSession(int fd, bool data_channel);
   /// 监听指定端口，3335 和 3336 复用同一套 socket 建立逻辑。
@@ -74,12 +76,15 @@ class UartDataStream
    *   ota_active_     - 3336 会话已接管 UART1，3335 暂停 accept 和空载 drain；
    *   ota_ui_started_ - 是否已为本次传输创建本地 N32 更新状态；
    *   ota_rx_bytes_   - 本次 3336 已转发给 UART1 的 TCP 字节数，用于本地动画。
+   *   ota_install_pending_ - 下载已结束，等待 N32 重启后的遥测确认第二阶段完成。
    */
   SemaphoreHandle_t uart_lock_ = nullptr;
   std::atomic<int> data_fd_{-1};
   std::atomic<bool> ota_active_{false};
   std::atomic<bool> ota_ui_started_{false};
   std::atomic<uint32_t> ota_rx_bytes_{0};
+  std::atomic<bool> ota_install_pending_{false};
+  uint32_t ota_install_started_ms_ = 0;
   int session_fd_ = -1;
   std::atomic<bool> session_active_{false};
   int core_ = 0;

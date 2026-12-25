@@ -35,7 +35,6 @@ constexpr unsigned kPriority = 6;
 constexpr uint32_t kDataPeriodMs = 1000;
 constexpr uint32_t kUpdateTimerPeriodMs = 100;
 constexpr uint32_t kTouchPeriodMs = 20;
-constexpr uint32_t kFlashResultHoldMs = 2000;
 constexpr uint32_t kPasswordRevealMs = 10000;
 constexpr uint32_t kHandlerMaxSleepMs = 2;
 constexpr int kDisplayWidth = Config::kDisplayWidth;
@@ -746,12 +745,29 @@ void UiDashboard::BuildFlashPage()
   flash_check_ = AddImage(page, UiAssets::kOk, 49, 83);
   lv_obj_set_hidden(flash_check_, true);
 
+  /*
+   * 参考旧版 USB OTA 的两阶段界面：下载阶段显示 STEP 1/2，N32 重启并搬运新固件
+   * 时显示 STEP 2/2。Inter 15 字体已包含大写字母、数字和斜杠，不需要增加字库。
+   */
+  flash_step_label_ =
+      AddText(page, 151, 62, 0, "STEP 1/2", kSubtext, &hz_font_inter_15);
   flash_status_label_ =
       AddText(page, 151, 85, 0, "正在烧录", kOrange, &hz_font_cjk_20);
   flash_bytes_label_ =
       AddText(page, 151, 119, 0, "0.0 KiB", kForeground, &hz_font_sg_24);
   flash_total_label_ =
       AddText(page, 151, 147, 0, "共 0.0 KiB", kSubtext, &hz_font_cjk_17);
+
+  /*
+   * 完成/失败页不再自动关闭，显示一个明确的“返回”确认区域。它只在任务结束后
+   * 出现，并替换原本的阶段说明；用户单击后才回主页，避免结果页一闪而过。
+   */
+  flash_return_box_ = AddBox(page, 151, 132, 164, 30, kLine, 9);
+  flash_return_label_ =
+      AddText(page, 151, 155, 164, "返回", kForeground, &hz_font_cjk_20,
+              LV_TEXT_ALIGN_CENTER);
+  lv_obj_set_hidden(flash_return_box_, true);
+  lv_obj_set_hidden(flash_return_label_, true);
 }
 
 void UiDashboard::ShowPage(Page page)
@@ -835,8 +851,23 @@ void UiDashboard::SetPasswordVisible(bool visible)
 
 void UiDashboard::HandleTouch(const TouchEvent& event)
 {
-  if (boot_screen_ != nullptr || page_ == Page::kFlash)
+  if (boot_screen_ != nullptr)
   {
+    return;
+  }
+  /*
+   * 烧录/搬运页在任务运行中不接受触摸；完成后页面持续显示，只允许用户单击
+   * “返回”确认区回主页。这里不把单击解释成自动跳转，避免误触丢失结果。
+   */
+  if (page_ == Page::kFlash)
+  {
+    const N32UpdateSnapshot status = N32UpdateStatus::Get();
+    if (!status.active && status.has_status &&
+        (event.gesture == TouchGesture::kTap ||
+         event.gesture == TouchGesture::kDoubleTap))
+    {
+      HandleTap(event.x, event.y);
+    }
     return;
   }
   if (password_visible_ && static_cast<int32_t>(TickMs() - password_hide_at_ms_) >= 0)
@@ -1035,7 +1066,15 @@ void UiDashboard::HandleTap(uint16_t x, uint16_t y)
       }
       break;
 
-    case Page::kFlash:
+    case Page::kFlash: {
+      const N32UpdateSnapshot status = N32UpdateStatus::Get();
+      if (!status.active && status.has_status &&
+          InRect(x, y, 151, 132, 164, 30))
+      {
+        ShowPage(Page::kHome);
+      }
+      break;
+    }
     case Page::kCount:
       break;
   }
@@ -1184,14 +1223,7 @@ void UiDashboard::UpdateFirmwarePage()
 
   if (status.generation != update_generation_)
   {
-    if (page_ != Page::kFlash)
-    {
-      flash_return_page_ = page_;
-    }
     update_generation_ = status.generation;
-    flash_result_pending_ = false;
-    flash_result_handled_ = false;
-    flash_release_ms_ = 0;
     ShowPage(Page::kFlash);
   }
 
@@ -1208,6 +1240,37 @@ void UiDashboard::UpdateFirmwarePage()
 
   lv_label_set_text(flash_mode_label_, status.mode == UpdateMode::kUsbOta ? "OTA"
                                                                            : "SWD");
+  /*
+   * OTA 的两段与旧版保持一致：
+   *   - preparing/erasing/programming：STEP 1/2，下载固件到 N32；
+   *   - installing/verifying/rebooting：STEP 2/2，N32 校验并搬运/安装；
+   *   - 完成或失败后显示结果，不再保留“下载中”的阶段标记。
+   */
+  if (status.mode == UpdateMode::kUsbOta)
+  {
+    if (complete)
+    {
+      lv_label_set_text(flash_step_label_, "DONE");
+    }
+    else if (failed)
+    {
+      lv_label_set_text(flash_step_label_, "FAILED");
+    }
+    else if (status.phase == UpdatePhase::kInstalling ||
+             status.phase == UpdatePhase::kVerifying ||
+             status.phase == UpdatePhase::kRebooting)
+    {
+      lv_label_set_text(flash_step_label_, "STEP 2/2");
+    }
+    else
+    {
+      lv_label_set_text(flash_step_label_, "STEP 1/2");
+    }
+  }
+  else
+  {
+    lv_label_set_text(flash_step_label_, "SWD");
+  }
   if (complete)
   {
     lv_label_set_text(flash_status_label_, "烧录完成");
@@ -1290,26 +1353,13 @@ void UiDashboard::UpdateFirmwarePage()
   }
   lv_label_set_text(flash_total_label_, text);
 
-  if (status.active)
-  {
-    flash_result_pending_ = false;
-    flash_result_handled_ = false;
-    flash_release_ms_ = 0;
-  }
-  else if (!flash_result_handled_ &&
-           !flash_result_pending_)
-  {
-    flash_result_pending_ = true;
-    flash_release_ms_ = TickMs() + kFlashResultHoldMs;
-  }
-  else if (!flash_result_handled_ &&
-           static_cast<int32_t>(TickMs() - flash_release_ms_) >= 0)
-  {
-    flash_result_pending_ = false;
-    flash_result_handled_ = true;
-    flash_release_ms_ = 0;
-    ShowPage(flash_return_page_);
-  }
+  /*
+   * 任务运行中显示阶段/总量文字；完成或失败后隐藏它们并显示“返回”确认区。
+   * 这里不启动任何自动返回计时器：完成页必须持续显示，由用户单击返回主页。
+   */
+  lv_obj_set_hidden(flash_total_label_, !status.active);
+  lv_obj_set_hidden(flash_return_box_, status.active);
+  lv_obj_set_hidden(flash_return_label_, status.active);
 }
 
 UiDashboard::Page UiDashboard::IndexToPage(uint8_t index)

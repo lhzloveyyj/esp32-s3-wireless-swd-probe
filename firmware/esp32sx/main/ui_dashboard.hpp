@@ -94,13 +94,9 @@ class UiDashboard
   std::atomic<bool> boot_first_frame_done_{false};
   std::atomic<bool> boot_full_frame_done_{false};
   Page page_ = Page::kHome;
-  Page flash_return_page_ = Page::kHome;
   uint8_t port_index_ = 0;
   bool password_visible_ = false;
   uint32_t password_hide_at_ms_ = 0;
-  bool flash_result_pending_ = false;
-  bool flash_result_handled_ = false;
-  uint32_t flash_release_ms_ = 0;
   uint32_t update_generation_ = 0;
 
   lv_display_t* display_driver_ = nullptr;
@@ -125,10 +121,13 @@ class UiDashboard
 
   lv_obj_t* flash_mode_label_ = nullptr;
   lv_obj_t* flash_mode_dot_ = nullptr;
+  lv_obj_t* flash_step_label_ = nullptr;
   lv_obj_t* flash_status_label_ = nullptr;
   lv_obj_t* flash_percent_label_ = nullptr;
   lv_obj_t* flash_bytes_label_ = nullptr;
   lv_obj_t* flash_total_label_ = nullptr;
+  lv_obj_t* flash_return_box_ = nullptr;
+  lv_obj_t* flash_return_label_ = nullptr;
   lv_obj_t* flash_arc_ = nullptr;
   lv_obj_t* flash_check_ = nullptr;
   uint32_t flash_indicator_color_ = 0;

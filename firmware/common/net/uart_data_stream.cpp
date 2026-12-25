@@ -44,6 +44,12 @@ constexpr uint32_t kN32OtaImageBytes = 393216;
  * 用一个小阈值过滤探测流量，避免短暂弹出更新动画。
  */
 constexpr uint32_t kOtaUiStartBytes = 128;
+/*
+ * 与旧版 USB OTA 保持相同预期：固件写入 N32 download 分区后，N32 还要校验
+ * 并重启，由启动流程把新固件搬运到应用区。界面在这一阶段固定按 30 秒推进；
+ * 若 N32 重启后的遥测提前到达，则提前结束第二阶段。
+ */
+constexpr uint32_t kN32OtaInstallEstimateMs = 30000;
 
 std::atomic<bool> s_started{false};
 std::atomic<bool> s_ready{false};
@@ -138,6 +144,15 @@ void UartDataStream::UplinkTaskEntry(void* arg)
     }
 
     s_tcp_rx_bytes.fetch_add(static_cast<uint32_t>(received), std::memory_order_relaxed);
+    /*
+     * 第二阶段只等待 N32 重启后的遥测，不应把上位机重新连上 3336 当作完成。
+     * 若用户放弃等待并重新开始一次传输，第一段 TCP 数据会清掉旧的 pending 状态，
+     * 防止上一轮安装标记误结束新的下载动画。
+     */
+    if (stream->ota_install_pending_.load(std::memory_order_acquire))
+    {
+      stream->ota_install_pending_.store(false, std::memory_order_release);
+    }
     /*
      * 本地 UI 状态只观察“TCP 字节是否真的转发给 UART1”，不依赖 PC 额外发送的
      * UDP 报告，因此上位机旧版本也能显示 N32 烧录切页。
@@ -401,6 +416,11 @@ void UartDataStream::RunSession(int fd, bool data_channel)
     int received =
         uart_read_bytes(port, downlink_buffer_, kIoBufferSize, pdMS_TO_TICKS(kReadTimeoutMs));
     LogUartEvents();
+    /*
+     * 第二阶段可能正在等待上位机重新连接 3336 接收 N32 重启遥测。即使当前没有
+     * 收到下行数据，也要每 10 ms 检查是否已经达到固定 30 秒期限。
+     */
+    FinishTimedOtaInstall();
     if (received <= 0)
     {
       continue;
@@ -423,6 +443,17 @@ void UartDataStream::RunSession(int fd, bool data_channel)
     }
 
     s_uart_rx_bytes.fetch_add(static_cast<uint32_t>(received), std::memory_order_relaxed);
+    /*
+     * N32 下载阶段不会在重连后主动发送 LwPKT；只有校验完成并重启后，UART4 才恢复
+     * 正常遥测。因此第二阶段 pending 时收到 UART 下行数据，就按旧版 USB OTA 的
+     * TEST 确认含义结束安装界面。
+     */
+    if (!data_channel &&
+        ota_install_pending_.exchange(false, std::memory_order_acq_rel))
+    {
+      N32UpdateStatus::Finish(true);
+      ESP_LOGI(kTag, "N32 reboot telemetry received; OTA install complete");
+    }
     if (!SendAll(fd, downlink_buffer_, static_cast<size_t>(received)))
     {
       break;
@@ -434,25 +465,56 @@ void UartDataStream::RunSession(int fd, bool data_channel)
   shutdown(fd, SHUT_RDWR);
   (void)xSemaphoreTake(peer_done_, pdMS_TO_TICKS(1000));
   /*
-   * OTA 会话结束时由转发量给出体验层结果：
-   *   - 先显示 1.5 秒 Verifying，让用户看到“校验中”，不瞬间跳过该阶段；
-   *   - 达到当前 384 KiB 镜像大小时视为本次转发完成，否则标记失败；
-   *   - N32 会在 UART 写完后再自行校验并重启，故这里不是最终权威校验结果，
-   *     上位机会继续通过遥测/重新握手确认升级结果。
+   * 旧版 USB OTA 在最后一个写 ACK 后进入第二阶段，并通过 BeginInstall() 生成
+   * “N32 INSTALL”进度。X1 的 UART4 路径不复制 SLIP 解析器，因此以本次成功转发的
+   * TCP 字节量判断第一段是否结束：
+   *   - 达到当前 384 KiB 镜像：进入第二阶段“搬运/安装”，固定按 30 秒推进；
+   *   - 未达到：立即标记失败，避免网络中断后仍显示正在升级。
+   * 第二阶段优先由 N32 重启遥测提前确认；30 秒内没有遥测时，由
+   * FinishTimedOtaInstall() 按固定时长进入持续显示的完成页。
    */
   if (!data_channel && ota_ui_started_.exchange(false, std::memory_order_acq_rel))
   {
     const uint32_t done = ota_rx_bytes_.load(std::memory_order_relaxed);
     const bool success = done >= kN32OtaImageBytes;
-    N32UpdateStatus::Set(UpdatePhase::kVerifying, 99U, done, kN32OtaImageBytes);
-    vTaskDelay(pdMS_TO_TICKS(1500));
-    N32UpdateStatus::Finish(success);
+    if (success)
+    {
+      ota_install_started_ms_ =
+          static_cast<uint32_t>(esp_timer_get_time() / 1000);
+      ota_install_pending_.store(true, std::memory_order_release);
+      N32UpdateStatus::BeginInstall(kN32OtaInstallEstimateMs);
+    }
+    else
+    {
+      ota_install_pending_.store(false, std::memory_order_release);
+      N32UpdateStatus::Finish(false);
+    }
   }
   if (data_channel)
   {
     s_client_connected.store(false, std::memory_order_release);
   }
   ESP_LOGI(kTag, "%s client disconnected", data_channel ? "data" : "N32 OTA");
+}
+
+void UartDataStream::FinishTimedOtaInstall()
+{
+  if (!ota_install_pending_.load(std::memory_order_acquire))
+  {
+    return;
+  }
+  const uint32_t now_ms =
+      static_cast<uint32_t>(esp_timer_get_time() / 1000);
+  if (static_cast<uint32_t>(now_ms - ota_install_started_ms_) <
+      kN32OtaInstallEstimateMs)
+  {
+    return;
+  }
+  if (ota_install_pending_.exchange(false, std::memory_order_acq_rel))
+  {
+    N32UpdateStatus::Finish(true);
+    ESP_LOGI(kTag, "N32 OTA install stage reached fixed 30 s deadline");
+  }
 }
 
 /*
@@ -479,6 +541,8 @@ void UartDataStream::RunOta()
     const int fd = accept(listen_fd, nullptr, nullptr);
     if (fd < 0)
     {
+      /* 没有重连客户端时，同样推进第二阶段的固定 30 秒完成期限。 */
+      FinishTimedOtaInstall();
       vTaskDelay(pdMS_TO_TICKS(100));
       continue;
     }
