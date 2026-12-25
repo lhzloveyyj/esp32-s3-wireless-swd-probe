@@ -15,6 +15,7 @@
 #include "freertos/idf_additions.h"
 #include "freertos/task.h"
 #include "lwip/sockets.h"
+#include "n32_update_status.hpp"
 
 namespace XrDap
 {
@@ -32,6 +33,17 @@ constexpr uint32_t kUplinkStack = 8192;
 constexpr unsigned kServerPriority = 8;
 constexpr unsigned kUplinkPriority = 8;
 constexpr size_t kUartWriteChunk = 2048;
+/*
+ * 3336 转发的是上位机已经编码好的 N32 OTA 字节，DAP 不解析固件长度字段。
+ * 当前 .crx 解包后的应用镜像固定为 384 KiB，因此这里用同一大小计算本地进度；
+ * 这只是体验层估算，真正的完整性和重启确认仍由 n32_ota_tcp.py 完成。
+ */
+constexpr uint32_t kN32OtaImageBytes = 393216;
+/*
+ * 连接刚建立时会先发少量 TEST/能力查询帧，收到前 128 B 不代表刷写已经开始。
+ * 用一个小阈值过滤探测流量，避免短暂弹出更新动画。
+ */
+constexpr uint32_t kOtaUiStartBytes = 128;
 
 std::atomic<bool> s_started{false};
 std::atomic<bool> s_ready{false};
@@ -75,6 +87,15 @@ bool UartDataStream::Start(int core)
   {
     return true;
   }
+  /*
+   * 数据口 3335 与 OTA 口 3336 共用 UART1，互斥锁必须在两个接收任务启动前创建。
+   * 任何一方会话退出都会释放锁，另一方才能开始读写，避免 ACK 与遥测交叉。
+   */
+  uart_lock_ = xSemaphoreCreateMutex();
+  if (uart_lock_ == nullptr)
+  {
+    return false;
+  }
   core_ = core;
   if (xTaskCreatePinnedToCoreWithCaps(
           &UartDataStream::TaskEntry, "uart_data", kServerStack, this, kServerPriority,
@@ -92,6 +113,11 @@ bool UartDataStream::Start(int core)
 void UartDataStream::TaskEntry(void* arg)
 {
   static_cast<UartDataStream*>(arg)->Run();
+}
+
+void UartDataStream::OtaServerTaskEntry(void* arg)
+{
+  static_cast<UartDataStream*>(arg)->RunOta();
 }
 
 void UartDataStream::UplinkTaskEntry(void* arg)
@@ -112,6 +138,37 @@ void UartDataStream::UplinkTaskEntry(void* arg)
     }
 
     s_tcp_rx_bytes.fetch_add(static_cast<uint32_t>(received), std::memory_order_relaxed);
+    /*
+     * 本地 UI 状态只观察“TCP 字节是否真的转发给 UART1”，不依赖 PC 额外发送的
+     * UDP 报告，因此上位机旧版本也能显示 N32 烧录切页。
+     *
+     * kUsbOta 是现有 N32 更新动画使用的模式名；这里是 DAP UART1 OTA，仅复用
+     * 同一套 UI 状态和页面，不会改变实际传输通道。percent 按固定镜像大小近似
+     * 计算，并在 99% 封顶，最终 100% 由会话结束后的 Finish() 产生。
+     */
+    if (stream->ota_active_.load(std::memory_order_acquire))
+    {
+      const uint32_t total = stream->ota_rx_bytes_.fetch_add(
+                                 static_cast<uint32_t>(received),
+                                 std::memory_order_relaxed) +
+                             static_cast<uint32_t>(received);
+      if (!stream->ota_ui_started_.load(std::memory_order_acquire) &&
+          total >= kOtaUiStartBytes)
+      {
+        stream->ota_ui_started_.store(true, std::memory_order_release);
+        N32UpdateStatus::Begin(UpdateMode::kUsbOta, UpdatePhase::kPreparing,
+                               kN32OtaImageBytes);
+      }
+      if (stream->ota_ui_started_.load(std::memory_order_acquire))
+      {
+        const uint8_t percent = static_cast<uint8_t>(
+            total >= kN32OtaImageBytes
+                ? 99U
+                : static_cast<uint32_t>(total) * 100U / kN32OtaImageBytes);
+        N32UpdateStatus::Set(UpdatePhase::kProgramming, percent, total,
+                             kN32OtaImageBytes);
+      }
+    }
     const int written = WriteUart(port, stream->uplink_buffer_,
                                   static_cast<size_t>(received));
     if (written > 0)
@@ -184,7 +241,11 @@ bool UartDataStream::InitUart()
   return true;
 }
 
-int UartDataStream::Listen() const
+/*
+ * 两个固定 TCP 端口复用同一监听实现。监听 socket 设为非阻塞，使 Run()/RunOta()
+ * 在暂时没有客户端时仍能处理 UART 空载 drain 或端口互斥状态。
+ */
+int UartDataStream::Listen(uint16_t tcp_port) const
 {
   const int fd = socket(AF_INET, SOCK_STREAM, IPPROTO_IP);
   if (fd < 0)
@@ -197,7 +258,7 @@ int UartDataStream::Listen() const
   sockaddr_in address = {};
   address.sin_family = AF_INET;
   address.sin_addr.s_addr = htonl(INADDR_ANY);
-  address.sin_port = htons(Config::kUartDataTcpPort);
+  address.sin_port = htons(tcp_port);
   if (bind(fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0 ||
       listen(fd, 2) != 0)
   {
@@ -297,7 +358,15 @@ void UartDataStream::LogUartEvents()
   }
 }
 
-void UartDataStream::RunSession(int fd)
+/*
+ * 一个真实 TCP 客户端会话的共用主体。
+ *
+ * data_channel=true 时由 3335 数据口调用，更新全局 s_client_connected 并转发
+ * 原始遥测；data_channel=false 时由 3336 调用，不覆盖“数据客户端在线”标志。
+ * 两种会话同样启动一个 TCP->UART 接收任务，并通过 session_active_/peer_done_
+ * 协作：任一侧断开都会关闭 socket、通知对端任务退出，最终释放外层 uart_lock_。
+ */
+void UartDataStream::RunSession(int fd, bool data_channel)
 {
   session_fd_ = fd;
   session_active_.store(true, std::memory_order_release);
@@ -305,7 +374,10 @@ void UartDataStream::RunSession(int fd)
   uart_flush_input(port);
   LogUartEvents();
   (void)xSemaphoreTake(peer_done_, 0);
-  s_client_connected.store(true, std::memory_order_release);
+  if (data_channel)
+  {
+    s_client_connected.store(true, std::memory_order_release);
+  }
 
   if (xTaskCreatePinnedToCoreWithCaps(
           &UartDataStream::UplinkTaskEntry, "uart_data_rx", kUplinkStack, this,
@@ -320,7 +392,10 @@ void UartDataStream::RunSession(int fd)
     return;
   }
 
-  ESP_LOGI(kTag, "TCP client connected: 192.168.4.1:%u", Config::kUartDataTcpPort);
+  ESP_LOGI(kTag,
+           "%s client connected: 192.168.4.1:%u",
+           data_channel ? "data" : "N32 OTA",
+           data_channel ? Config::kUartDataTcpPort : Config::kUartOtaTcpPort);
   while (session_active_.load(std::memory_order_acquire))
   {
     int received =
@@ -358,8 +433,85 @@ void UartDataStream::RunSession(int fd)
   session_active_.store(false, std::memory_order_release);
   shutdown(fd, SHUT_RDWR);
   (void)xSemaphoreTake(peer_done_, pdMS_TO_TICKS(1000));
-  s_client_connected.store(false, std::memory_order_release);
-  ESP_LOGI(kTag, "TCP client disconnected");
+  /*
+   * OTA 会话结束时由转发量给出体验层结果：
+   *   - 先显示 1.5 秒 Verifying，让用户看到“校验中”，不瞬间跳过该阶段；
+   *   - 达到当前 384 KiB 镜像大小时视为本次转发完成，否则标记失败；
+   *   - N32 会在 UART 写完后再自行校验并重启，故这里不是最终权威校验结果，
+   *     上位机会继续通过遥测/重新握手确认升级结果。
+   */
+  if (!data_channel && ota_ui_started_.exchange(false, std::memory_order_acq_rel))
+  {
+    const uint32_t done = ota_rx_bytes_.load(std::memory_order_relaxed);
+    const bool success = done >= kN32OtaImageBytes;
+    N32UpdateStatus::Set(UpdatePhase::kVerifying, 99U, done, kN32OtaImageBytes);
+    vTaskDelay(pdMS_TO_TICKS(1500));
+    N32UpdateStatus::Finish(success);
+  }
+  if (data_channel)
+  {
+    s_client_connected.store(false, std::memory_order_release);
+  }
+  ESP_LOGI(kTag, "%s client disconnected", data_channel ? "data" : "N32 OTA");
+}
+
+/*
+ * TCP 3336 的服务循环。
+ *
+ * 该任务只在启动时创建一次，并固定监听 3336；它不解析 OTA 协议，也不复制 N32
+ * 侧 SLIP 解析器，只把 TCP 字节双向转发给 UART1。这与 N1 的透明 TCP/UART 桥
+ * 思路一致，同时适用于 X1 上 UART1 临时复用为 N32 OTA 的场景。
+ */
+void UartDataStream::RunOta()
+{
+  const int listen_fd = Listen(Config::kUartOtaTcpPort);
+  if (listen_fd < 0)
+  {
+    ESP_LOGE(kTag, "OTA TCP listen %u failed: errno=%d", Config::kUartOtaTcpPort, errno);
+    vTaskDeleteWithCaps(nullptr);
+    return;
+  }
+  ESP_LOGI(kTag, "N32 OTA ready over UART%d: TCP %u", Config::kUartDataPort,
+           Config::kUartOtaTcpPort);
+
+  for (;;)
+  {
+    const int fd = accept(listen_fd, nullptr, nullptr);
+    if (fd < 0)
+    {
+      vTaskDelay(pdMS_TO_TICKS(100));
+      continue;
+    }
+    if (!ConfigureSocket(fd))
+    {
+      close(fd);
+      continue;
+    }
+
+    /*
+     * 接管顺序很关键：
+     *   1. 先置 ota_active_，让 3335 主循环停止抢读 UART 和接收新数据客户端；
+     *   2. 复位本次 UI 计数；
+     *   3. shutdown 当前 data_fd_，唤醒阻塞在 recv() 的 3335 上行任务；
+     *   4. 取得 uart_lock_，等待旧数据会话完整退出后再让 OTA 使用 UART1。
+     * 这样 3336 不会与原遥测并发写 UART，且无需销毁或重建 UART 驱动。
+     */
+    ota_active_.store(true, std::memory_order_release);
+    ota_ui_started_.store(false, std::memory_order_release);
+    ota_rx_bytes_.store(0, std::memory_order_release);
+    const int data_fd = data_fd_.exchange(-1, std::memory_order_acq_rel);
+    if (data_fd >= 0)
+    {
+      shutdown(data_fd, SHUT_RDWR);
+    }
+    xSemaphoreTake(uart_lock_, portMAX_DELAY);
+    RunSession(fd, false);
+    /* 无论 OTA 成功或异常，都必须释放 UART1 才能恢复 3335 数据服务。 */
+    xSemaphoreGive(uart_lock_);
+    close(fd);
+    session_fd_ = -1;
+    ota_active_.store(false, std::memory_order_release);
+  }
 }
 
 void UartDataStream::Run()
@@ -382,7 +534,23 @@ void UartDataStream::Run()
     return;
   }
 
-  const int listen_fd = Listen();
+  /*
+   * 为 3336 建立独立监听任务，使 OTA 接入可以抢占正在进行的 3335 数据会话。
+   * 栈优先分配在 PSRAM；不支持该内存属性的配置回退到内部 RAM，不影响端口功能。
+   * 任务只负责 socket 与转发，不额外运行协议线程，符合性能优先且不复制 OTA
+   * 解析器的设计。
+   */
+  if (xTaskCreatePinnedToCoreWithCaps(
+          &UartDataStream::OtaServerTaskEntry, "uart_ota", kServerStack, this,
+          kServerPriority, nullptr, core_,
+          MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS &&
+      xTaskCreatePinnedToCore(&UartDataStream::OtaServerTaskEntry, "uart_ota", kServerStack,
+                              this, kServerPriority, nullptr, core_) != pdPASS)
+  {
+    ESP_LOGE(kTag, "N32 OTA server task creation failed");
+  }
+
+  const int listen_fd = Listen(Config::kUartDataTcpPort);
   if (listen_fd < 0)
   {
     ESP_LOGE(kTag, "TCP listen on port %u failed: errno=%d", Config::kUartDataTcpPort,
@@ -400,11 +568,22 @@ void UartDataStream::Run()
     {
       if (errno == EAGAIN || errno == EWOULDBLOCK)
       {
-        // 没有客户端时持续丢弃 UART1 输入，防止重连后吐出旧数据。
-        // Drain UART1 while disconnected so a later client does not receive stale data.
-        (void)uart_read_bytes(port, downlink_buffer_, kIoBufferSize,
-                              pdMS_TO_TICKS(kReadTimeoutMs));
-        LogUartEvents();
+        if (!ota_active_.load(std::memory_order_acquire))
+        {
+          /*
+           * 没有数据客户端时丢弃遥测，避免重连后吐出旧帧。只有 ota_active_ 为
+           * false 才允许 drain：OTA 正在收到 UART 下行 ACK 时，这里若继续读取会
+           * 把 ACK 抢走，导致 3336 收不到应答。
+           */
+          (void)uart_read_bytes(port, downlink_buffer_, kIoBufferSize,
+                                pdMS_TO_TICKS(kReadTimeoutMs));
+          LogUartEvents();
+        }
+        else
+        {
+          /* 仅等待一个轮询周期，让出 CPU，同时绝不读取 3336 会话的 UART 数据。 */
+          vTaskDelay(pdMS_TO_TICKS(kReadTimeoutMs));
+        }
         continue;
       }
       vTaskDelay(pdMS_TO_TICKS(100));
@@ -415,7 +594,29 @@ void UartDataStream::Run()
       close(fd);
       continue;
     }
-    RunSession(fd);
+    if (ota_active_.load(std::memory_order_acquire))
+    {
+      /* OTA 已接管时直接拒绝新的数据连接，保留 UART1 专供 3336。 */
+      close(fd);
+      continue;
+    }
+    /*
+     * accept 与 ota_active_ 检查之间存在抢占窗口：先拿 uart_lock_，拿到后再检查
+     * 一次。若此时 3336 已开始，立即归还锁并关闭数据 socket；否则记录 data_fd_，
+     * 供 RunOta() 在需要抢占时 shutdown()。
+     */
+    xSemaphoreTake(uart_lock_, portMAX_DELAY);
+    if (ota_active_.load(std::memory_order_acquire))
+    {
+      xSemaphoreGive(uart_lock_);
+      close(fd);
+      continue;
+    }
+    data_fd_.store(fd, std::memory_order_release);
+    RunSession(fd, true);
+    /* 会话结束后清除抢占句柄，确保下一个数据连接不会关闭已复用的 fd。 */
+    (void)data_fd_.exchange(-1, std::memory_order_acq_rel);
+    xSemaphoreGive(uart_lock_);
     close(fd);
     session_fd_ = -1;
   }

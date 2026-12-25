@@ -478,6 +478,7 @@ void UiDashboard::BuildUi()
   lv_obj_set_hidden(boot_progress_fill_, true);
 
   BuildHomePage();
+  BuildDeviceInfoPage();
   BuildNetworkPage();
   BuildPasswordPage();
   BuildClientsPage();
@@ -519,6 +520,27 @@ void UiDashboard::BuildHomePage()
     AddText(page, kCardX[index], 157, 96, kLabels[index], kForeground,
             &hz_font_cjk_17, LV_TEXT_ALIGN_CENTER, 1);
   }
+}
+
+/*
+ * 设备信息页。
+ *
+ * 当前只展示编译期确定的 DAP 型号，不加入版本、MAC 或端口等尚未要求的字段。
+ * 左侧复用主页同款绿色芯片图，右侧使用完整 ASCII 字体显示 Config::kDeviceModelName，
+ * 既避免新增字体资源，也保证 "X1 Pro" 与 "N1" 两套代码切换时不会缺字。
+ */
+void UiDashboard::BuildDeviceInfoPage()
+{
+  lv_obj_t* page = AddPage();
+  pages_[static_cast<size_t>(Page::kDeviceInfo)] = page;
+  AddBackHeader(page, "设备", &hz_font_cjk_20);
+  AddImage(page, UiAssets::kChip, 277, 11);
+
+  /* 单张信息卡与网络/内存页保持相同边距、圆角和底色，不增加多余数据项。 */
+  AddBox(page, 9, 49, 302, 113, kTile, 13);
+  AddImage(page, UiAssets::kHero, 24, 72, 88, 64);
+  AddText(page, 126, 123, 170, Config::kDeviceModelName, kMint,
+          &hz_font_sg_24, LV_TEXT_ALIGN_CENTER, 1);
 }
 
 void UiDashboard::BuildNetworkPage()
@@ -848,7 +870,15 @@ void UiDashboard::HandleTap(uint16_t x, uint16_t y)
   switch (page_)
   {
     case Page::kHome:
-      if (InRect(x, y, 8, 102, 96, 67))
+      /*
+       * 右上角绿色 kHero 的图片位置为 (179, 4)，原始尺寸 136x98。点击区域与图片
+       * 实际覆盖范围一致，且下边界在三个 102 px 起点的功能卡片之前，不会抢卡片点击。
+       */
+      if (InRect(x, y, 179, 4, 136, 98))
+      {
+        ShowPage(Page::kDeviceInfo);
+      }
+      else if (InRect(x, y, 8, 102, 96, 67))
       {
         ShowPage(Page::kNetwork);
       }
@@ -859,6 +889,14 @@ void UiDashboard::HandleTap(uint16_t x, uint16_t y)
       else if (InRect(x, y, 216, 102, 96, 67))
       {
         ShowPage(Page::kMemory);
+      }
+      break;
+
+    case Page::kDeviceInfo:
+      /* 与所有二级页面一致：点击左上角返回按钮回到主页。 */
+      if (InRect(x, y, 0, 0, 52, 48))
+      {
+        ShowPage(Page::kHome);
       }
       break;
 
@@ -1301,6 +1339,8 @@ UiDashboard::Page UiDashboard::ParentPage(Page page)
       return Page::kClients;
     case Page::kPort:
       return Page::kInterfaces;
+    case Page::kDeviceInfo:
+      return Page::kHome;
     default:
       return Page::kHome;
   }

@@ -238,10 +238,28 @@ constexpr uint16_t kWirelessUartTcpPort = 23;
 constexpr int kUartDataPort = 1;
 constexpr int kUartDataTxGpio = CONFIG_XRDAP_X1_UART1_DATA_TX_GPIO;
 constexpr int kUartDataRxGpio = CONFIG_XRDAP_X1_UART1_DATA_RX_GPIO;
-constexpr uint32_t kUartDataBaud = 921600;
+/*
+ * X1 的 UART1 在普通遥测和 DAP OTA 时使用同一个 2 Mbps 配置。DAP 不透传或
+ * 重新协商波特率，因此该值必须与 N32 UART4 及上位机 OTA 脚本保持一致。
+ */
+constexpr uint32_t kUartDataBaud = 2000000;
 constexpr uint16_t kUartDataTcpPort = 3335;
+/*
+ * DAP 固定提供 TCP 3336，不增加开关或宏：连接期间暂停 3335 数据会话，
+ * 独占 UART1 完成 N32 OTA；断开后自动恢复普通数据端口。
+ */
+constexpr uint16_t kUartOtaTcpPort = 3336;
 /// ESP 自身无线命令行端口 / ESP wireless command console port.
 constexpr uint16_t kNetworkConsoleTcpPort = 3334;
+
+/*
+ * 设备信息页显示的硬件型号。
+ *
+ * 当前 x1-uart2 分支使用的是 X1 Pro 硬件与双串口数据路径，因此直接使用编译期
+ * 常量，不在运行时猜测硬件；后续把设备信息页同步到 N1 分支时，将该值改为 "N1"
+ * 即可。字符串由 hz_font_sg_24 完整 ASCII 字体渲染，无需增加字体资源。
+ */
+inline constexpr char kDeviceModelName[] = "X1 Pro";
 
 /// 电压检测输入：GPIO8 对应 ESP32-S3 ADC1_CH7，经两个 10 kΩ 电阻 1:1 分压。
 /// Voltage-sense input: GPIO8 is ESP32-S3 ADC1_CH7, divided 1:1 by two 10 kΩ resistors.

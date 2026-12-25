@@ -14,7 +14,7 @@ namespace XrDap
 
 class St7789Display;
 
-/// 320x172 触控状态界面：主页、网络、接口、内存和 N32 更新状态。
+/// 320x172 触控状态界面：主页、设备信息、网络、接口、内存和 N32 更新状态。
 class UiDashboard
 {
  public:
@@ -25,6 +25,7 @@ class UiDashboard
   enum class Page : uint8_t
   {
     kHome,
+    kDeviceInfo,
     kNetwork,
     kPassword,
     kClients,
@@ -55,6 +56,7 @@ class UiDashboard
   void Run();
   void BuildUi();
   void BuildHomePage();
+  void BuildDeviceInfoPage();
   void BuildNetworkPage();
   void BuildPasswordPage();
   void BuildClientsPage();
