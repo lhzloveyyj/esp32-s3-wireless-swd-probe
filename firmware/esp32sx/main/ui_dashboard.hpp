@@ -137,6 +137,7 @@ class UiDashboard
   lv_obj_t* clients_empty_label_ = nullptr;
   lv_obj_t* client_row_boxes_[kClientCount] = {};
   lv_obj_t* client_mac_labels_[kClientCount] = {};
+  lv_obj_t* client_signal_labels_[kClientCount] = {};
   lv_obj_t* client_action_boxes_[kClientCount] = {};
   lv_obj_t* client_action_labels_[kClientCount] = {};
   lv_obj_t* client_confirm_mac_label_ = nullptr;
