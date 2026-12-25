@@ -91,6 +91,32 @@ bool ClientShouldBeRejected(const uint8_t mac[6])
   return reject;
 }
 
+/*
+ * 客户端信号强度根据 RSSI 分级着色：
+ *   >= -60 dBm 绿色、>= -78 dBm 橙色、其余红色。
+ * 界面按需求直接显示数值和 dB；已锁定但当前未连接的客户端没有实时 RSSI，
+ * 显示 "-- dB" 避免把 0 误判为强信号。
+ */
+void UpdateClientSignalLabel(lv_obj_t* label, bool connected, int rssi)
+{
+  if (label == nullptr)
+  {
+    return;
+  }
+  if (!connected)
+  {
+    lv_label_set_text(label, "-- dB");
+    lv_obj_set_style_text_color(label, lv_color_hex(kSubtext), 0);
+    return;
+  }
+
+  char text[16];
+  std::snprintf(text, sizeof(text), "%d dB", rssi);
+  lv_label_set_text(label, text);
+  const uint32_t color = rssi >= -60 ? kMint : (rssi >= -78 ? kOrange : kRed);
+  lv_obj_set_style_text_color(label, lv_color_hex(color), 0);
+}
+
 void LockStorageTask(void*)
 {
   LockStorageRequest request = {};
@@ -609,9 +635,18 @@ void UiDashboard::BuildClientsPage()
   {
     const int y = 45 + static_cast<int>(index) * 30;
     client_row_boxes_[index] = AddBox(page, 9, y, 302, 30, kTile, 9);
+    /*
+     * 身份码改为左对齐并左移，给后面的 RSSI 留出独立列：
+     *   x=16..119  四码 AB:CD
+     *   x=126..207 信号强度 -55 dBm
+     *   x=214..301 锁定/解锁按钮，位置保持不变
+     */
     client_mac_labels_[index] =
-        AddText(page, 18, y + 24, 190, "", kForeground, &hz_font_sg_32,
-                LV_TEXT_ALIGN_CENTER);
+        AddText(page, 16, y + 24, 104, "", kForeground, &hz_font_sg_32,
+                LV_TEXT_ALIGN_LEFT, 1);
+    client_signal_labels_[index] =
+        AddText(page, 126, y + 23, 82, "-- dB", kSubtext, &hz_font_sg_17,
+                LV_TEXT_ALIGN_LEFT);
     client_action_boxes_[index] =
         AddBox(page, 214, y, 88, 30, kLine, 9);
     client_action_labels_[index] =
@@ -619,6 +654,7 @@ void UiDashboard::BuildClientsPage()
                 LV_TEXT_ALIGN_CENTER);
     lv_obj_set_hidden(client_row_boxes_[index], true);
     lv_obj_set_hidden(client_mac_labels_[index], true);
+    lv_obj_set_hidden(client_signal_labels_[index], true);
     lv_obj_set_hidden(client_action_boxes_[index], true);
     lv_obj_set_hidden(client_action_labels_[index], true);
   }
@@ -1149,6 +1185,7 @@ void UiDashboard::UpdateData()
     const bool visible = index < visible_count;
     lv_obj_set_hidden(client_row_boxes_[index], !visible);
     lv_obj_set_hidden(client_mac_labels_[index], !visible);
+    lv_obj_set_hidden(client_signal_labels_[index], !visible);
     lv_obj_set_hidden(client_action_boxes_[index], !visible);
     lv_obj_set_hidden(client_action_labels_[index], !visible);
     if (!visible)
@@ -1161,6 +1198,22 @@ void UiDashboard::UpdateData()
       std::snprintf(text, sizeof(text), "%02X:%02X",
                     locked_mac[4], locked_mac[5]);
       lv_label_set_text(client_mac_labels_[index], text);
+      /*
+       * 锁定页只显示一条已保存记录。若该设备当前仍在线，则从 AP 客户端列表中
+       * 找到匹配 MAC 读取实时 RSSI；不在线时显示 "-- dBm"。
+       */
+      bool connected = false;
+      int rssi = 0;
+      for (size_t active = 0; active < client_count; ++active)
+      {
+        if (std::memcmp(clients.sta[active].mac, locked_mac, 6) == 0)
+        {
+          connected = true;
+          rssi = clients.sta[active].rssi;
+          break;
+        }
+      }
+      UpdateClientSignalLabel(client_signal_labels_[index], connected, rssi);
       lv_label_set_text(client_action_labels_[index], "解锁");
       lv_obj_set_style_text_color(client_action_labels_[index],
                                   lv_color_hex(kMint), 0);
@@ -1170,6 +1223,8 @@ void UiDashboard::UpdateData()
       const uint8_t* mac = clients.sta[index].mac;
       std::snprintf(text, sizeof(text), "%02X:%02X", mac[4], mac[5]);
       lv_label_set_text(client_mac_labels_[index], text);
+      UpdateClientSignalLabel(client_signal_labels_[index], true,
+                              clients.sta[index].rssi);
 
       if (ClientIsLocked(mac))
       {
